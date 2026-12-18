@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.4.2"
+const BUILD_VERSION="V0.4.3"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -8,7 +8,7 @@ const UPPER_BED_VIEW=Vector3(.65,2.18*BUNK_SCALE.y,-3.2)
 var bunks=[]
 const PEOPLE=["周插b","小猪子睿","Riceton","alanfucker","nk喷人王"]
 const CHAT=["这题我能算三种解法。英语题？我能蒙四个答案。","你先玩，我这关就差一分。","我放在窗户边那箱吃的，别乱翻。","耳机没开。我就是懒得摘。","明天踢球？你守门，这回别躲球了。"]
-const INFO=["他说白天肯定没事。","他每次都说只拿一片，最后连袋子都拿走。","","昨晚我听到床梯响，睁眼就看见他站在那儿。","我闭眼装睡，过了一会儿，那脚步声就远了。"]
+
 var player=CharacterBody3D.new()
 var cam=Camera3D.new()
 var hud=Label.new()
@@ -380,6 +380,8 @@ const FOOD=["桶装泡面","袋装竹笋","鱼豆腐"]
 var stock=[2,1,2]
 var selected=2
 var talk=-1
+var social=preload("res://social.gd").new()
+var share_offer={}
 var minutes=990.0
 var loot
 var stride=0.0
@@ -597,7 +599,7 @@ func patrol(dt):
   if i==0 and missing: continue
   var n=actors[i]
   var r=routines[i]
-  if i in hold:
+  if i in hold or (not share_offer.is_empty() and share_offer.get("person",-1)==i):
    pose(n,0,n.position.y<-.1)
    continue
   if r.wait>0:
@@ -702,8 +704,16 @@ func menu(e):
   selected=e.keycode-KEY_1
   return true
  if mode=="talk":
-  if e.keycode==KEY_F: interact(PEOPLE[talk],true)
-  if e.keycode in [KEY_ESCAPE,KEY_Q,KEY_E]: mode="walk"
+  match e.keycode:
+   KEY_C:
+    msg=social.chat(talk)
+   KEY_R:
+    ask_snack(talk)
+   KEY_F:
+    interact(PEOPLE[talk],true)
+   KEY_ESCAPE,KEY_Q,KEY_E:
+    mode="walk"
+    talk=-1
   return true
  if e.keycode==KEY_B and mode in ["walk","bag"]:
   mode="bag" if mode=="walk" else "walk"
@@ -780,7 +790,7 @@ func window_attempt(action):
 func phone_local(action):
  future_action.emit("phone_local",action)
 func pending_world_state():
- return {"checked":checked,"inside":inside,"events":done.duplicate(),"received":received.duplicate(true),"mood":mood.duplicate(),"minutes":minutes,"stock":stock.duplicate(),"notes":notes.duplicate()}
+ return {"checked":checked,"inside":inside,"events":done.duplicate(),"received":received.duplicate(true),"mood":mood.duplicate(),"minutes":minutes,"stock":stock.duplicate(),"notes":notes.duplicate(),"npc_stock":social.npc_stock.duplicate(true),"relations":social.relation.duplicate(),"share_offer":share_offer.duplicate()}
 var phone={"online":false,"signal_state":null,"inbox":[]}
 var received=[[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]
 var mood=[]
@@ -814,6 +824,8 @@ func answer(reason):
  if not offer: return
  offer=false
  mood.append(reason)
+ if reason=="refuse": social.change(2,-1)
+ elif reason=="none": social.change(2,-1)
  msg={"none":"Riceton   行吧，我再问问别人。","refuse":"Riceton   ……行，你留着吧。","leave":"他把伸出来的手收回去了。","give":"Riceton   谢了啊。"}[reason]
  finish()
 
@@ -821,6 +833,10 @@ func near(i,j,r):
  return is_instance_valid(actors[i]) and is_instance_valid(actors[j]) and actors[i].position.distance_to(actors[j].position)<r
 
 func daily(dt):
+ if not share_offer.is_empty():
+  if minutes>=share_offer.until or not actor_in_reach(share_offer.person,3.0):
+   share_offer.clear()
+  else: return
  timer-=dt
  var dist=actors[2].position.distance_to(player.position)
  if offer and dist>3.4:
@@ -848,8 +864,22 @@ func daily(dt):
   play_event("E01",[0,4],[[4,"我了，今天那数学题谁做出来了？"],[0,"那题不纯送分吗？"],[4,"扎啤，你英语考多少来着？"],[0,"滚。"]])
  elif not done.has("E04") and near(1,2,2.4):
   play_event("E04",[1,2],[[2,"子睿，来陪我打会游戏。"],[1,"等一下，我这把还没打完。"],[2,"你箱子里还有啥吃的？给我拿点。"]])
+ else:
+  maybe_share()
 
 func reply_key(code):
+ if not share_offer.is_empty():
+  if code==KEY_Y:
+   if actor_in_reach(share_offer.person,3.0) and social.accept_offer(share_offer.person,share_offer.item):
+    stock[share_offer.item]+=1
+    msg="你收下了"+FOOD[share_offer.item]+"。"
+   else: msg="他已经走开了。"
+   share_offer.clear()
+   return true
+  if code in [KEY_N,KEY_Q]:
+   msg="小猪子睿把零食收回去了。"
+   share_offer.clear()
+   return true
  if active=="E01" and code==KEY_G and player.position.distance_to(actors[4].position)<4:
   msg="我   别问了，英语卷子还在我书包里压着呢。"
   lines=[[4,"我了，你俩还挺讲义气。"]]
@@ -864,6 +894,8 @@ func reply_key(code):
  return true
 
 func ambient_text():
+ if not share_offer.is_empty():
+  return "小猪子睿   要不要来一份"+FOOD[share_offer.item]+"？    Y 收下 / N 不用了"
  if speaker<0 or player.position.distance_to(actors[speaker].position)>4.6: return ""
  if offer: return caption+"     F 给  /  N 没有  /  X 拒绝  /  Q 离开"
  return caption+("    G 插话" if active=="E01" and player.position.distance_to(actors[4].position)<4 else "")
@@ -892,6 +924,52 @@ func teach(key,line):
   taught[key]=true
   tip=line
   ttl=4
+
+func ask_snack(i):
+ var result=social.ask(i,selected,minutes,routines[i].activity)
+ msg=result.line
+ if result.ok:
+  stock[selected]+=1
+  msg+="（获得 "+FOOD[selected]+"）"
+
+func maybe_share():
+ if social.offered_today or minutes<1080 or offer: return
+ if not (done.has("E01") and done.has("E02") and done.has("E04")): return
+ if routines[1].wait<=0 or social.relation[1]<0 or not actor_in_reach(1,2.4): return
+ for item in [2,1,0]:
+  if social.npc_stock[1][item]>0:
+   social.offered_today=true
+   share_offer={"person":1,"item":item,"until":minutes+18.0}
+   return
+
+# A small aim assist for nearby characters: seated/short characters are
+# targetable without pixel-perfect aim, but walls and doors still block it.
+func actor_visible_from(i,eye):
+ if missing and i==0: return false
+ var n=actors[i]
+ for h in [1.35,.9,1.6]:
+  var target=n.to_global(Vector3(0,h,0))
+  var hit=ray(eye,target)
+  if hit and hit.collider.get_meta("id","")==PEOPLE[i]: return true
+ return false
+
+func actor_in_reach(i,dist):
+ var eye=player.position+Vector3.UP*1.59
+ return player.position.distance_to(actors[i].position)<=dist and actor_visible_from(i,eye)
+
+func nearby_npc_focus(eye,forward):
+ var best=""
+ var best_score=-INF
+ for i in range(actors.size()):
+  var delta=actors[i].to_global(Vector3(0,1.35,0))-eye
+  if delta.length()>2.45 or delta.length()<.1: continue
+  var alignment=forward.dot(delta.normalized())
+  if alignment<.88 or not actor_visible_from(i,eye): continue
+  var score=alignment-delta.length()*.035
+  if score>best_score:
+   best_score=score
+   best=PEOPLE[i]
+ return best
 
 func interact(id,share):
  if id=="入户门":
@@ -923,9 +1001,13 @@ func interact(id,share):
   return
  if id in PEOPLE:
   var i=PEOPLE.find(id)
+  if missing and i==0: return
   if not share:
    if offer and i==2:
     msg="你带吃的没？给我来点。"
+    return
+   if not share_offer.is_empty() and share_offer.person==i:
+    msg="Y 收下零食 / N 不用了"
     return
    pose(actors[i],0,actors[i].position.y<-.1)
    if actors[i].position.y>=-.1:
@@ -933,28 +1015,21 @@ func interact(id,share):
     if Vector2(toward.x,toward.z).length()>.1: actors[i].rotation.y=atan2(toward.x,toward.z)
    mode="talk"
    talk=i
-   msg=CHAT[i]
-  elif id in allies or (i==2 and gift):
-   msg="刚刚已经分过了。"
-  elif snacks<=0:
-   msg="口袋已经空了。"
+   social.reset_chat(i)
+   msg=social.greet(i,minutes,routines[i].activity,CHAT[i])
   else:
-   if stock[selected]==0:
-    msg="这份已经分完了，换一样吧。"
-    return
+   var result=social.give(i,selected,minutes,stock[selected]>0)
+   msg=result.line
+   if not result.ok: return
    received[i][selected]+=1
    stock[selected]-=1
-
    if i==2:
     gift=true
-    msg="Riceton   谢了。那我收着了。"
     if offer: answer("give")
     else: mood.append("give")
-   else:
-    allies.append(id)
-    note(id+"  /  "+INFO[i])
  elif id.begins_with("我"):
   if offer: answer("leave")
+  share_offer.clear()
   checkpoint={"notes":notes.duplicate(),"p":player.position,"yaw":player.rotation.y,"pitch":pitch,"third":third}
   mode="bed"
   elapsed=0
@@ -1102,13 +1177,17 @@ func _physics_process(dt):
  var h=ray(eye,reach)
  focus=h.collider.get_meta("id","") if h else ""
  if focus=="":
+  focus=nearby_npc_focus(eye,f)
+ if focus=="":
   for key in doors:
    var d=doors[key]
    var v=d.frame.to_local(eye)
    var dir=d.frame.basis.inverse()*f
    if d.open and abs(v.z)<1.45 and abs(v.x)<.83 and abs(dir.z)>.55 and v.z*dir.z<0:
     focus=key
- if focus in PEOPLE: teach("talk","E 交谈    F 分享选中食物")
+ if focus in PEOPLE:
+  tip="E 交谈    F 分享选中食物"
+  ttl=.2
  elif focus=="遗落的钥匙扣": teach("loot","E 拾取")
  elif focus.begins_with("我"): teach("bed","E 上床")
  elif focus=="入户门" or doors.has(focus): teach("door","E 操作门")
