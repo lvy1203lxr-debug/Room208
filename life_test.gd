@@ -59,9 +59,12 @@ func run():
   assert(at_bunk[i].has(["math","game","snack","headphones","phone"][i]))
  assert(visitors.get(4)==0 and visitors.get(1)==2)
  assert(exchanges>=2 and replies>=2)
- assert(g.minutes==1379 and g.chat_pair.is_empty())
+ assert(g.minutes==1380 and g.mode=="late" and g.chat_pair.is_empty())
  for id in ["hello","E01","E02","E03","E04"]: assert(g.done.has(id),id)
  assert(g.done.size()==5 and g.stock==stock and g.social.npc_stock==inventory)
  assert(g.notes.is_empty() and g.allies.is_empty())
  print("LIFE PASS: full afternoon, personality, voluntary visits, local replies, no story or inventory side effects")
+ g.sounds.silence()
+ g.latch.stop()
+ await create_timer(.12).timeout
  quit()

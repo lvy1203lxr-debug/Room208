@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.5.0"
+const BUILD_VERSION="V0.6.0"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -38,7 +38,28 @@ var elapsed=0.0
 var day=1
 var missing=false
 var stain
-var face
+const Night=preload("res://first_night.gd")
+var watch=Night.new()
+var saves=preload("res://dorm_saves.gd").new()
+var sounds=preload("res://dorm_audio.gd").new()
+var warden
+var warned=false
+var roll_call=false
+var knocks=0
+var evening_time=0.0
+var morning_check=false
+var morning_wait=0.0
+var morning_findings={}
+var return_mode="walk"
+var lid=ColorRect.new()
+var reticle=Label.new()
+var night_line=""
+var night_line_time=0.0
+var next_sound=0.0
+var night_look=Vector2.ZERO
+var performance=preload("res://night_view.gd").new()
+var late=false
+var cue_index=0
 var checkpoint={}
 var font=SystemFont.new()
 
@@ -213,6 +234,7 @@ func toggle(id,automatic=false):
  d.open=not d.open
  d.busy=true
  var t=create_tween()
+ d.motion=t
  if id=="小房间":
   t.set_parallel()
   for panel in d.leaf.get_children():
@@ -349,7 +371,22 @@ func apartment():
  block(self,Vector3(-.14,1.31,2.97),Vector3(.08,1.6,.05),IRON)
  block(self,Vector3(-.32,2.11,2.97),Vector3(.42,.06,.25),IRON)
  block(self,Vector3(4.69,.25,-3.69),Vector3(.7,.5,.66),"387899",true,"蓝色零食箱")
- stain=block(self,Vector3(1.17,.007,-2.6),Vector3(.13,.01,.18),"602d23",true,"床脚")
+ stain=Node3D.new()
+ add_child(stain)
+ stain.position=Vector3(1.22,.009,-2.34)
+ block(stain,Vector3.ZERO,Vector3(.18,.01,.22),"602d23",true,"床脚").hide()
+ for drop in [Vector3(0,.029,0),Vector3(.034,.013,.047),Vector3(-.022,.01,-.051)]:
+  var mark=MeshInstance3D.new()
+  var shape=CylinderMesh.new()
+  shape.height=.003
+  shape.top_radius=drop.y
+  shape.bottom_radius=drop.y
+  mark.mesh=shape
+  mark.position=Vector3(drop.x,0,drop.z)
+  mark.scale.z=1.28
+  mark.material_override=StandardMaterial3D.new()
+  mark.material_override.albedo_color=Color("54251b")
+  stain.add_child(mark)
  stain.hide()
  person(Vector3(-2.92,0,-.44),"485887",0)
  person(Vector3(3.1,0,-3.5),"ab8946",1).scale=Vector3(.86,.88,.86)
@@ -400,7 +437,6 @@ var stride=0.0
 const Life=preload("res://dorm_life.gd")
 var life=Life.new()
 var routines=[]
-var saved_poses=[]
 var daylight = preload("res://daylight.gd").new()
 var glazing=[]
 var world=WorldEnvironment.new()
@@ -415,10 +451,7 @@ func setup_day():
  add_light_switch("大房间灯",Vector3(-.85,1.37,-1.35),Vector3.FORWARD)
  add_light_switch("小房间灯",Vector3(-4.65,1.37,-1.15),Vector3.BACK)
  add_light_switch("卫浴灯",Vector3(-.85,1.37,1.15),Vector3.FORWARD)
- loot=Node3D.new()
- add_child(loot)
- block(loot,Vector3(4.13,.99,4.32),Vector3(.19,.22,.09),"c56937",true,"遗落的钥匙扣")
- tag(loot,Vector3(4.13,1.23,4.32),"钥匙扣")
+ make_loot()
  for i in range(actors.size()):
   routines.append(life.create(i,BEDS[i]))
  # Keep both original stools as solid furniture.
@@ -429,8 +462,14 @@ func setup_day():
     block(self,p+Vector3(x,.2,z),Vector3(.035,.4,.035),IRON)
  lighting()
 
+func make_loot():
+ loot=Node3D.new()
+ add_child(loot)
+ block(loot,Vector3(4.13,.99,4.32),Vector3(.19,.22,.09),"c56937",true,"遗落的钥匙扣")
+ tag(loot,Vector3(4.13,1.23,4.32),"钥匙扣")
+
 func lighting():
- daylight.apply(minutes,mode=="night" or mode=="dead")
+ daylight.apply(minutes)
  for id in light_groups:
   var on=light_states[id]
   for light in light_groups[id]:
@@ -716,18 +755,34 @@ func patrol(dt):
   pose(n,.34*sin(r.phase))
  close_npc_doors(dt)
 
-func bedtime():
- saved_poses.clear()
+func bedtime(on_foot=false):
+ performance.previous=Night.QUIET
+ late=on_foot
+ danger=true
+ watch=Night.new()
+ watch.start(warned,snacks==0,social.relation[2])
+ watch.time=0.0 if roll_call else evening_time-6.5
+ minutes=1380.0 if roll_call else 1320.0
+ night_look=Vector2.ZERO
+ cue_index=0
+ next_sound=0
+ night_line=""
+ night_line_time=0
+ third=false
+ share_offer.clear()
+ chat_pair.clear()
+ offer=false
+ finish()
+ if roll_call: lights_out()
  for i in range(actors.size()):
   if missing and i==0: continue
   var n=actors[i]
-  saved_poses.append([n,n.transform])
   pose(n,0)
   n.position=BEDS[i]+Vector3(0,.14,.85*BUNK_SCALE.z)
   n.rotation=Vector3(-PI/2,0,0)
   for child in n.get_children():
    if child is Label3D: child.hide()
- mode="night"
+ mode="late" if late else "night"
  elapsed=0
  lighting()
 
@@ -739,11 +794,18 @@ func show_inventory():
  hud.text=lines+"\n\n按 1 / 2 / 3 选择要分享的食物。"
 
 func menu(e):
- if mode=="night" and not danger:
-  if e.keycode==KEY_Q: resume_room()
-  if e.keycode==KEY_T:
-   danger=true
-   elapsed=0
+ if mode=="records":
+  if e.keycode in [KEY_L,KEY_ESCAPE]: mode=return_mode
+  elif e.keycode in [KEY_1,KEY_2,KEY_3]: saves.restore(self,e.keycode-KEY_1)
+  return true
+ if mode in ["walk","dead"] and e.keycode==KEY_L:
+  return_mode=mode
+  mode="records"
+  return true
+ if mode=="walk" and inside and e.keycode==KEY_K:
+  if saves.remember(self,1):
+   msg="已保存手动记录。" if not saves.write_error else "写盘失败，记录仅在本次运行有效。"
+  else: msg="现在不能保存。"
   return true
  if mode=="bed":
   if e.keycode==KEY_E: bedtime()
@@ -754,8 +816,14 @@ func menu(e):
   return true
  if mode=="talk":
   match e.keycode:
+   KEY_H:
+    if day==1 and talk==0:
+     warned=social.relation[0]>=0
+     msg="周插b   行，今晚我不起来看了。你也早点睡。" if warned else "周插b   管好你自己吧。"
    KEY_C:
-    msg=social.chat(talk)
+    if day==2:
+     morning_talk(talk)
+    else: msg=social.chat(talk)
    KEY_R:
     ask_snack(talk)
    KEY_F:
@@ -792,7 +860,7 @@ func _ready():
  var layer=CanvasLayer.new()
  add_child(layer)
  layer.add_child(shade)
- shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ shade.size=get_viewport().get_visible_rect().size
  shade.hide()
  layer.add_child(hud)
  hud.position=Vector2(32,28)
@@ -801,21 +869,19 @@ func _ready():
  hud.add_theme_constant_override("outline_size",6)
  hud.add_theme_color_override("font_outline_color",Color("121b21"))
  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
- var dot=Label.new()
+ add_child(sounds)
+ if DisplayServer.get_name()!="headless": saves.open_file("user://room208_060.sav")
+ warden=person(Vector3(1.59,0,4.8),"57615d",-1)
+ warden.hide()
+ layer.add_child(lid)
+ layer.move_child(lid,1)
+ lid.color=Color.BLACK
+ lid.hide()
+ var dot=reticle
  layer.add_child(dot)
  dot.text="+"
  dot.position=Vector2(635,347)
  layer.move_child(dot,0)
- face=Node3D.new()
- cam.add_child(face)
- face.position=Vector3(0,0,-.68)
- block(face,Vector3.ZERO,Vector3(.49,.56,.33),"944e40")
- block(face,Vector3(0,-.08,.2),Vector3(.27,.16,.13),"de9581")
- for j in [-1,1]:
-  block(face,Vector3(.12*j,.07,.17),Vector3(.11,.09,.02),"160e10")
-  block(face,Vector3(.06*j,-.08,.27),Vector3(.036,.06,.02),"24151b")
-  block(face,Vector3(.2*j,.29,0),Vector3(.12,.16,.15),"a56953")
- face.hide()
 
 func note(s):
  msg=s
@@ -1008,10 +1074,21 @@ func crossing():
   if near(0,4,4.4) and routines[0].wait>0: hello.append([0,"先把鞋换了啊。"])
   play_event("hello",[4,0] if hello.size()>1 else [4],hello)
   daily(0)
+  saves.remember(self,0)
 
 func advance(dt):
  if not inside or mode!="walk" or daylight.preview_index>=0: return
- minutes=min(1379.0,minutes+dt*3.0)
+ if day==2:
+  morning(dt)
+  return
+ minutes=min(1380.0,minutes+dt*3.0)
+ if minutes>=1320:
+  if knocks==0: saves.remember(self,2)
+  reminder(dt)
+ if minutes>=1379.99999:
+  checkpoint={"p":player.position,"yaw":player.rotation.y,"pitch":pitch,"third":third}
+  bedtime(true)
+  return
  lighting()
  patrol(dt)
  daily(dt)
@@ -1072,6 +1149,9 @@ func nearby_npc_focus(eye,forward):
 func interact(id,share):
  if id=="入户门":
   if inside:
+   if day==2 and missing:
+    morning_check=false
+    record_finding("door","门把手能压下去，门仍然打不开。")
    checked=true
    latch.play()
    msg="咔哒。把手压到底，又弹了回来。"
@@ -1114,7 +1194,8 @@ func interact(id,share):
    mode="talk"
    talk=i
    social.reset_chat(i)
-   msg=social.greet(i,minutes,routines[i].activity,CHAT[i])
+   if day==2: morning_talk(i)
+   else: msg=social.greet(i,minutes,routines[i].activity,CHAT[i])
   else:
    var result=social.give(i,selected,minutes,stock[selected]>0)
    msg=result.line
@@ -1126,31 +1207,53 @@ func interact(id,share):
     if offer: answer("give")
     else: mood.append("give")
  elif id.begins_with("我"):
+  if day==2:
+   if missing: record_finding("bed","下铺的被褥还在。梯子后面有一股淡淡的血腥味。")
+   else: msg="下铺传来翻书的声音。"
+   return
   if offer: answer("leave")
   share_offer.clear()
-  checkpoint={"notes":notes.duplicate(),"p":player.position,"yaw":player.rotation.y,"pitch":pitch,"third":third}
+  saves.remember(self,2)
+  checkpoint={"p":player.position,"yaw":player.rotation.y,"pitch":pitch,"third":third}
   mode="bed"
   elapsed=0
- elif id=="床脚" and missing: note("现场  /  梯子后面有几滴暗红的东西。")
+ elif id=="床脚" and missing: record_finding("trace","床架贴近地板的位置有几滴暗红色的痕迹。")
  elif id=="蓝色零食箱": note("现场  /  透明箱盖下压着一角面膜包装。")
  elif id in ["阳台窗","窗户"]: window_attempt("observe"); msg="隔着玻璃望出去。"
  elif id!="": msg=id
 
 func resume_room():
- for item in saved_poses:
-  item[0].transform=item[1]
-  for child in item[0].get_children():
-   if child is Label3D: child.show()
- saved_poses.clear()
+ if mode=="night":
+  # Used by scene recovery tests. During play only Q on the bed can cancel.
+  mode="walk"
+  saves.restore(self,2)
+  return
  player.position=checkpoint.p
  player.rotation.y=checkpoint.yaw
  pitch=checkpoint.pitch
  third=checkpoint.third
- face.hide()
+ danger=false
  mode="walk"
  lighting()
 
 func _input(e):
+ if mode in ["night","late"]:
+  if e is InputEventMouseMotion:
+   if mode=="late":
+    player.rotate_y(-e.relative.x*.0025)
+    pitch=clampf(pitch-e.relative.y*.0025,-1.35,1.2)
+   else:
+    night_look.x=clampf(night_look.x-e.relative.x*.002,-.58,.65)
+    night_look.y=clampf(night_look.y-e.relative.y*.002,-.56,.32)
+  if e is InputEventKey and e.pressed and not e.echo:
+   if e.keycode==KEY_C and watch.call_out(): say_night("我    ……谁在那儿？",1.1)
+   if mode=="late" and e.keycode==KEY_E:
+    if by_bunk():
+     mode="night"
+     late=false
+     avatar.hide()
+    elif doors.has(focus): toggle(focus)
+  return
  if e is InputEventMouseMotion and mode=="walk" and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
   player.rotate_y(-e.relative.x*.0025)
   pitch=clamp(pitch-e.relative.y*.0025,-1.35,1.2)
@@ -1178,9 +1281,7 @@ func _input(e):
  if e.keycode==KEY_ESCAPE:
   Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
  if mode=="dead" and e.keycode==KEY_R:
-  notes=checkpoint.notes.duplicate()
-  resume_room()
-  msg="又回到了上床之前。"
+  if not saves.restore(self,2): saves.restore(self,0)
   return
  if e.keycode==KEY_J and mode in ["walk","book"]:
   mode="walk" if mode=="book" else "book"
@@ -1194,27 +1295,12 @@ func ray(a,b):
  q.exclude=[player.get_rid()]
  return get_world_3d().direct_space_state.intersect_ray(q)
 
-func night(dt,closed):
- elapsed+=dt
- shade.visible=closed
- shade.color=Color.BLACK
- cam.position=UPPER_BED_VIEW-Vector3.UP*.03
- cam.rotation=Vector3(-.14,-PI/2,0)
- avatar.hide()
- hud.text="晚间交接点    /    右键闭眼     Q 返回上床前     T 旧版危险测试"
- if not danger: return
- hud.text="独立测试   /   按住右键闭眼"
- face.visible=elapsed>2.8
- if elapsed>5 and not closed:
-  mode="dead"
-  danger=false
-  return
- if elapsed>8:
-  danger=false
-  resume_room()
-
 func _physics_process(dt):
- shade.visible=mode in ["book","dead","bag","talk"]
+ reticle.visible=mode=="walk"
+ lid.hide()
+ shade.size=get_viewport().get_visible_rect().size
+ shade.position=Vector2.ZERO
+ shade.visible=mode in ["book","dead","bag","talk","records"]
  shade.color=Color("101c24f5")
  if mode=="bed":
   elapsed=min(elapsed+dt,1.0)
@@ -1222,7 +1308,10 @@ func _physics_process(dt):
   avatar.hide()
   cam.position=(checkpoint.p+Vector3.UP*1.59).lerp(UPPER_BED_VIEW,t)
   cam.rotation=Vector3(-.14,-PI/2,0)
-  hud.text="208    /    上铺        E  入睡      Q  下床"
+  hud.text="208    /    上铺        E  睡到熄灯      Q  下床     /     夜里按住右键闭眼，左键微睁"
+  return
+ if mode=="records":
+  hud.text=saves.listing()
   return
  if mode=="bag":
   show_inventory()
@@ -1230,18 +1319,23 @@ func _physics_process(dt):
  if mode=="talk":
   shade.color=Color("0a141ec5")
   hud.text="\n\n\n\n     208   /   "+PEOPLE[talk]+"\n\n     "+msg+"\n\n     1 2 3   换食物      F   分享  "+FOOD[selected]+"  × "+str(stock[selected])+"         E   离开"
+  hud.text+="\n     C  闲聊        R  索取"
+  if talk==0 and day==1: hud.text+="        H  劝他夜里听见动静也别管"
   return
  if mode=="book":
   hud.text="208   /   观察记录                              J   合上\n\n"+("\n\n".join(notes) if notes else "还没写下什么。")
   return
  if mode=="dead":
   shade.color=Color("230f12")
-  hud.text="\n\n\n\n\n                23:00    /    床架停止了晃动。\n\n                R    回到上床前"
+  hud.text="\n\n\n\n\n                208    /    四周安静了下来。\n\n                R    读取睡前记录         L    选择记录"
   return
  if mode=="night":
-  night(dt,Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+  night(dt,Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
   return
- advance(dt)
+ if mode=="walk": advance(dt)
+ if mode=="late":
+  night(dt,false)
+  if mode!="late": return
  ttl-=dt
  var duck=Input.is_key_pressed(KEY_CTRL)
  var axis=Vector3(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),0,int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
@@ -1253,7 +1347,7 @@ func _physics_process(dt):
  cam.rotation=Vector3(pitch,player.rotation.y,0)
  var f=-cam.basis.z
  cam.position=eye
- if third:
+ if third and not late:
   var dest=eye-f*1.65+Vector3.UP*.16+cam.basis.x*.32
   var hit=ray(eye,dest)
   var distance=eye.distance_to(dest)
@@ -1283,10 +1377,19 @@ func _physics_process(dt):
    var dir=d.frame.basis.inverse()*f
    if d.open and abs(v.z)<1.45 and abs(v.x)<.83 and abs(dir.z)>.55 and v.z*dir.z<0:
     focus=key
+ if late:
+  hud.text+="\n"+("E  爬上左侧窗边的上铺" if by_bunk() else "左侧窗边是我的床。   靠近后按 E 上床")
+  return
+ if focus=="床脚" and not missing: focus=""
+ if day==2 and missing and near_trace(eye,f): focus="床脚"
+ if day==1 and inside and by_bunk() and focus=="" and f.dot(eye.direction_to(UPPER_BED_VIEW))>.5: focus="我 / 周插b"
  if focus in PEOPLE:
   tip="E 交谈    F 分享选中食物"
   ttl=.2
  elif focus=="遗落的钥匙扣": teach("loot","E 拾取")
+ elif focus=="床脚" or (day==2 and focus.begins_with("我")):
+  tip="E 查看"
+  ttl=.2
  elif focus.begins_with("我"): teach("bed","E 上床")
  elif focus=="入户门" or doors.has(focus): teach("door","E 操作门")
  elif light_states.has(focus): teach("light","E 开关灯")
@@ -1296,3 +1399,188 @@ func _physics_process(dt):
   hud.text+="\n\n光照预览 %02d:%02d  |  F9 下一时段  F10 返回正常时间"%[int(daylight.displayed_minutes/60),int(daylight.displayed_minutes)%60]
  else:
   hud.text+="\n\n"+ambient_text()
+
+ if not inside: hud.text+="\nL  读取安全记录"
+ elif day==1 and daylight.preview_index<0:
+  if minutes>=1320:
+   hud.text+="\n"+("宿管    该熄灯了，十一点前都上床。" if evening_time<10 else "左侧窗边上铺   /   靠近床架按 E")
+  else: hud.text+="\nK  保存     L  读档"
+ elif day==2 and daylight.preview_index<0:
+  hud.text+="\n次晨   /   "+morning_hint()
+
+func by_bunk():
+ return player.position.x>0 and player.position.x<2.55 and player.position.z< -1.05
+
+func reminder(dt):
+ evening_time+=dt
+ while knocks<3 and evening_time>=knocks*.94:
+  sounds.cue("knock",Vector3(1.59,1.5,5))
+  knocks+=1
+ # The threshold stays sealed for the player during the inspection.
+ warden.visible=evening_time>=2.6 and evening_time<6.5
+ if warden.visible:
+  warden.rotation.y=PI
+  warden.position.z=4.86-1.05*sin(PI*(evening_time-2.6)/3.9)
+  pose(warden,.18*sin(evening_time*7))
+ if evening_time>=6.5: roll_call=true
+
+func lights_out():
+ for id in light_states: light_states[id]=false
+ warden.hide()
+ minutes=1380
+ lighting()
+
+func say_night(line,duration=2.1):
+ night_line=line
+ night_line_time=duration
+
+func night(dt,closed,peek=false):
+ if watch.time<0 and dt>0:
+  reminder(minf(dt,-watch.time))
+  if watch.time+dt>=-.00001:
+   roll_call=true
+   lights_out()
+ var eyes=Night.SHUT if closed else (Night.PEEK if peek else Night.OPEN)
+ var seen=true
+ if late:
+  var start=actors[2].position+Vector3.UP*1.48
+  var q=PhysicsRayQueryParameters3D.create(start,player.position+Vector3.UP*1.42)
+  q.exclude=[player.get_rid(),actors[2].find_children("*","StaticBody3D",true,false)[0].get_rid()]
+  seen=get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+  if watch.crying() and seen and player.position.distance_to(actors[2].position)<1.55: watch.call_out()
+ watch.tick(dt,eyes,late,seen)
+ performance.draw_night(self,dt,eyes)
+ if watch.state==Night.LOST:
+  mode="dead"
+  danger=false
+  late=false
+  sounds.cue("hit",cam.position+cam.basis.z*.3)
+ elif watch.time>=Night.DAWN:
+  wake_up()
+
+func show_roommates():
+ for n in actors:
+  n.rotation=Vector3.ZERO
+  n.show()
+  for child in n.get_children():
+   if child is Label3D: child.show()
+   if child is StaticBody3D: child.collision_layer=1
+
+func reset_cycle():
+ sounds.silence()
+ show_roommates()
+ missing=false
+ stain.hide()
+ checkpoint.clear()
+ watch=Night.new()
+ late=false
+ danger=false
+ day=1
+ mode="walk"
+ talk=-1
+ inside=true
+ opened=false
+ entry.position=Vector3.ZERO
+ focus=""
+ warden.hide()
+ shade.hide()
+ lid.hide()
+ morning_findings.clear()
+ morning_check=false
+ morning_wait=0
+ daylight.end_preview()
+ daylight.last_applied=-1
+ nav_grid=null
+
+func wake_up():
+ var gone=watch.lower_missing
+ var early_check=checked
+ reset_cycle()
+ day=2
+ minutes=395
+ missing=gone
+ stain.visible=missing
+ if missing:
+  actors[0].hide()
+  for child in actors[0].get_children():
+   if child is StaticBody3D: child.collision_layer=0
+ player.position=Vector3(1.75,0,-1.36)
+ player.rotation.y=.43
+ pitch=-.32
+ third=false
+ player.velocity=Vector3.ZERO
+ tip=""
+ ttl=0
+ for id in auto_doors.keys():
+  auto_doors[id]=0.0
+ for i in actors.size():
+  var r=life.create(i,BEDS[i])
+  routines[i]=r
+  actors[i].position=Vector3(r.home.x,0,r.home.y)
+  life.arrive(i,r,minutes)
+  activity_pose(i)
+  social.request_after[i]=0
+  social.gift_after[i]=0
+  social.last_talk[i]=-1000
+ morning_check=needs_morning_check(gone)
+ if morning_check:
+  var r=routines[4]
+  life.travel(r,"door",Vector2(1.6,4.4))
+  r.wait=0
+ if missing:
+  msg="……下铺怎么空了？"
+  if early_check: record_finding("door","昨天下午试过了，入户门打不开。")
+ else:
+  msg="周插b    你也醒了？昨晚楼道里动静真大。"
+ lighting()
+ sounds.cue("bird",Vector3(2.8,2,-4.8))
+
+func morning(dt):
+ minutes=minf(480,minutes+dt)
+ morning_wait+=dt
+ lighting()
+ patrol(dt)
+ if morning_check and routines[4].activity=="door":
+  morning_check=false
+  checked=true
+  latch.play()
+  record_finding("door","nk 试了几次门把手，门没开。")
+  msg="nk喷人王    我了，门怎么打不开？"
+ elif morning_check and routines[4].destination!="door":
+  if player.position.distance_to(Vector3(1.6,0,4.4))<1.4:
+   msg="nk喷人王    帮我试一下门，我出去找找。"
+  else:
+   life.travel(routines[4],"door",Vector2(1.6,4.4))
+   routines[4].wait=0
+
+func near_trace(eye,forward):
+ var delta=stain.position-eye
+ if delta.length()>2.45 or forward.dot(delta.normalized())<.968: return false
+ var hit=ray(eye,stain.position)
+ return hit and hit.collider.get_meta("id","")=="床脚"
+
+func record_finding(key,line):
+ if not morning_findings.has(key):
+  morning_findings[key]=true
+  note("次晨  /  "+line)
+ msg=line
+
+func morning_talk(i):
+ var replies=["我昨晚没起来。你睡得怎么样？","我刚醒，手机还没电了。","……我不记得了。","耳机一直放在枕头边。","我了，昨晚谁在走？"]
+ if missing:
+  replies=["","他鞋还在这儿啊。","我刚醒。别问我。","我听见床架响过，后来就没动静了。","刚才喊了好几声，没人应。"]
+  record_finding("talk","舍友也没见到下铺的人。")
+ else:
+  record_finding("talk","早上起来，六个人都在。")
+ msg=PEOPLE[i]+"    "+replies[i]
+
+func morning_hint():
+ if not missing:
+  return "第一昼夜结束    /    继续自由活动，或按 L 读取记录"
+ if morning_findings.has_all(["door","bed","talk","trace"]):
+  return "第一昼夜结束    /    J 翻阅观察记录     L 读取记录"
+ if morning_wait<5: return "有人在喊周插b。"
+ if not morning_findings.has("bed"): return "下铺还留着昨晚的被褥。"
+ if not morning_findings.has("talk"): return "听听舍友怎么说。"
+ if not morning_findings.has("door"): return "门口传来动静。"
+ return "靠近左床，低头看一看梯子旁的地板。"

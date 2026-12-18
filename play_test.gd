@@ -32,6 +32,8 @@ func run():
  assert(g.mode=="bed")
  g.bedtime()
  g.night(6,false)
+ # Let all three overlapping knock playbacks drain before closing the tree.
+ await create_timer(1.0).timeout
  g.resume_room()
  assert(g.actors[2].transform.is_equal_approx(original))
  print("PASS routines, sitting, lights, loot, dialogue, inventory, restore")

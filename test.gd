@@ -32,8 +32,7 @@ func run():
  g.bedtime()
  g.night(10,false)
  assert(g.mode=="night" and not g.missing)
- g.danger=true
- g.night(6,false)
+ g.night(10,false)
  assert(g.mode=="dead")
  var e=InputEventKey.new()
  e.keycode=KEY_R
