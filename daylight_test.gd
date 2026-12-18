@@ -50,6 +50,24 @@ func run():
   var a=d.sample(i)
   var b=d.sample(i+1)
   assert(absf(a.day-b.day)<.02)
+ # Afternoon, golden hour and blue hour have clearly separated intensity
+ # and tint, while live time still progresses without discontinuities.
+ var afternoon=d.sample(990)
+ var golden=d.sample(1050)
+ var twilight=d.sample(1110)
+ var dark=d.sample(1170)
+ assert(is_equal_approx(afternoon.day,1.0))
+ assert(golden.day<.68 and golden.day>.5)
+ assert(twilight.day<.15 and twilight.day>.03)
+ assert(golden.sun_color.b<afternoon.sun_color.b-.1)
+ assert(twilight.ambient_color.b>twilight.ambient_color.r)
+ assert(twilight.fill_color.b>twilight.fill_color.r)
+ assert(dark.day==0.0 and dark.direct==0.0)
+ for i in range(990,1170):
+  var a=d.sample(i)
+  var b=d.sample(i+1)
+  assert(b.day<=a.day and absf(a.direct-b.direct)<.025)
+  assert(absf(a.sun_color.b-b.sun_color.b)<.025)
  # F9 preview and F10 restore; does not advance the sim.
  g.minutes=1001
  var notes=g.notes.duplicate()

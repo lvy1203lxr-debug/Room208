@@ -39,17 +39,23 @@ func add_window(center: Vector3, inward: Vector3, width: float):
 static func sample(t: float) -> Dictionary:
  t = fposmod(t, 1440.0)
  var dawn := smoothstep(315.0, 450.0, t)
- var dusk := 1.0 - smoothstep(1010.0, 1170.0, t)
+ # Start fading from the original 16:30 daylight level, with a stronger
+ # decrease through sunset and a dim, cool blue-hour tail.
+ var dusk := pow(1.0 - smoothstep(990.0, 1170.0, t), 1.65)
  var illumination := dawn * dusk
- var horizon := maxf(1.0 - smoothstep(360.0, 510.0, t), smoothstep(1000.0, 1125.0, t))
- var color := Color("fff4dd").lerp(Color("ffb482"), horizon * 0.82)
+ var morning := 1.0 - smoothstep(360.0, 510.0, t)
+ var sunset := smoothstep(990.0, 1080.0, t)
+ var blue_hour := smoothstep(1065.0, 1165.0, t)
+ var color := Color("fff4dd").lerp(Color("ffb482"), morning * 0.82).lerp(Color("ff9a58"), sunset * 0.92)
  var overhead := sin(clampf((t - 350.0) / 790.0, 0.0, 1.0) * PI)
  # The measured orientation is not available. Use a consistent provisional west/north facade.
  var direction := Vector3(lerpf(0.22, 0.86, smoothstep(700.0, 1150.0, t)), -lerpf(0.28, 1.05, overhead), 0.82).normalized()
- var direct := illumination * smoothstep(350.0, 415.0, t) * (1.0 - smoothstep(1080.0, 1165.0, t))
- var sky_color := Color("0c1422").lerp(Color("9dbcd2").lerp(Color("e4ab8c"), horizon * 0.48), illumination)
- var ambient_color := Color("95afce").lerp(Color("d8dbe0"), illumination * 0.75)
- return {"day": illumination, "direct": direct, "sun_color": color, "direction": direction, "sky": sky_color, "ambient_color": ambient_color}
+ var direct := illumination * smoothstep(350.0, 415.0, t) * (1.0 - smoothstep(1050.0, 1165.0, t))
+ var bright_sky := Color("9dbcd2").lerp(Color("e4ab8c"), morning * 0.48).lerp(Color("efaa73"), sunset * 0.85).lerp(Color("809bcc"), blue_hour)
+ var sky_color := Color("0c1422").lerp(bright_sky, illumination)
+ var ambient_color := Color("95afce").lerp(Color("d8dbe0"), illumination * 0.75).lerp(Color("849dcf"), blue_hour * illumination * 0.8)
+ var fill_color := Color("c5dbef").lerp(Color("f7d6b4"), illumination * 0.36).lerp(Color("ffbd86"), sunset * (1.0 - blue_hour) * 0.6).lerp(Color("8faad7"), blue_hour)
+ return {"day": illumination, "direct": direct, "sun_color": color, "direction": direction, "sky": sky_color, "ambient_color": ambient_color, "fill_color": fill_color}
 
 func apply(game_minutes: float, legacy_night: bool = false):
  displayed_minutes = PREVIEW_TIMES[preview_index] if preview_index >= 0 else (1320.0 if legacy_night else game_minutes)
@@ -65,7 +71,7 @@ func apply(game_minutes: float, legacy_night: bool = false):
  sun.light_energy = 1.45 * state.direct
  sun.visible = state.direct > 0.001
  for fill in fills:
-  fill.light_color = Color("c5dbef").lerp(Color("f7d6b4"), state.day * 0.36)
+  fill.light_color = state.fill_color
   fill.light_energy = state.day * float(fill.get_meta("strength"))
   fill.visible = state.day > 0.001
 

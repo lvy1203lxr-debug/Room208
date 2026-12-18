@@ -355,8 +355,8 @@ func setup_day():
  world.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
  daylight.setup(world.environment)
  add_light_switch("客厅灯",Vector3(2.56,1.37,4.89),Vector3.FORWARD)
- add_light_switch("大房间灯",Vector3(-.85,1.37,-1.15),Vector3.BACK)
- add_light_switch("小房间灯",Vector3(-3.90,1.37,.97),Vector3.RIGHT)
+ add_light_switch("大房间灯",Vector3(-.85,1.37,-1.35),Vector3.FORWARD)
+ add_light_switch("小房间灯",Vector3(-4.65,1.37,-1.15),Vector3.BACK)
  add_light_switch("卫浴灯",Vector3(-.85,1.37,1.15),Vector3.FORWARD)
  loot=Node3D.new()
  add_child(loot)

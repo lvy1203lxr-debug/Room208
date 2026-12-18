@@ -43,6 +43,22 @@ func run():
   key.keycode=KEY_F10
   g._input(key)
   assert(g.light_states[id])
+ # The two bedroom switches must be accessible inside, with the doors open
+ # as well as closed; the wall must block interaction from its reverse side.
+ for id in ["大房间灯","小房间灯"]:
+  var origin=g.light_switches[id].get_parent().global_position
+  var normal=g.light_switches[id].get_parent().global_basis.z
+  assert(origin.z < -1.25 if id=="大房间灯" else origin.x < -4.0)
+  var back_hit=g.ray(origin-normal*.8,origin)
+  assert(back_hit and back_hit.collider.get_meta("id","")!=id)
+  var door_id=id.trim_suffix("灯")
+  var d=g.doors[door_id]
+  g.player.position=d.frame.position+d.frame.basis.z*.7
+  g.toggle(door_id)
+  await create_timer(.5).timeout
+  assert(d.open)
+  var hit=g.ray(origin+normal*.8,origin)
+  assert(hit and hit.collider.get_meta("id","")==id)
  # Independently disabled lamps do not relight on time advance or legacy bedtime.
  for id in g.light_states: g.interact(id,false)
  g.minutes=1320
