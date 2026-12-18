@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.6.0"
+const BUILD_VERSION="V0.7.0"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -537,16 +537,22 @@ func build_npc_grid():
 func nav_cell(p):
  return Vector2i((Vector2(p.x,p.z)/NAV_CELL).round())
 
-func reroute(i,n,pt):
+func reroute(i,n,pt,pursuing=false):
  if nav_grid==null: build_npc_grid()
  var origin=nav_cell(n.position)
  var dest=Vector2i((pt/NAV_CELL).round())
  if not nav_grid.region.has_point(origin) or not nav_grid.region.has_point(dest): return []
+ if pursuing and nav_grid.is_point_solid(dest):
+  for offset in [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN]:
+   if nav_grid.region.has_point(dest+offset) and not nav_grid.is_point_solid(dest+offset):
+    dest+=offset
+    pt=Vector2(dest)*NAV_CELL
+    break
  if nav_grid.is_point_solid(origin) or nav_grid.is_point_solid(dest): return []
  # Dynamic occupancy is temporary: restore the static grid after each search.
  var changed=[]
  for body in [player]+actors:
-  if body==n or (missing and body==actors[0]): continue
+  if (pursuing and body==player) or body==n or (missing and body==actors[0]): continue
   var center=Vector2(body.position.x,body.position.z)/NAV_CELL
   for x in range(-3,4):
    for z in range(-3,4):
@@ -684,6 +690,7 @@ func home_path(i,n,r):
 func patrol(dt):
  for i in range(actors.size()):
   if i==0 and missing: continue
+  if danger and day==2 and i==2: continue
   var n=actors[i]
   var r=routines[i]
   if i in hold or (not share_offer.is_empty() and share_offer.person==i):
@@ -816,17 +823,29 @@ func menu(e):
   return true
  if mode=="talk":
   match e.keycode:
+   KEY_G:
+    if can_question():
+     if pressing:
+      pressing=false
+      hunt=Hunt.new()
+      hunt.start(self)
+     else:
+      pressing=true
+      msg="Riceton    ……你翻我箱子了？我说了，我昨晚没起来。"
    KEY_H:
     if day==1 and talk==0:
      warned=social.relation[0]>=0
      msg="周插b   行，今晚我不起来看了。你也早点睡。" if warned else "周插b   管好你自己吧。"
    KEY_C:
+    pressing=false
     if day==2:
      morning_talk(talk)
     else: msg=social.chat(talk)
    KEY_R:
+    pressing=false
     ask_snack(talk)
    KEY_F:
+    pressing=false
     interact(PEOPLE[talk],true)
    KEY_ESCAPE,KEY_Q,KEY_E:
     mode="walk"
@@ -896,6 +915,11 @@ var taught={}
 var tip=""
 var ttl=0.0
 var danger=false
+const Hunt=preload("res://daytime_hunt.gd")
+var hunt=Hunt.new()
+var pressing=false
+const BOX_CLUE="窗边  /  透明箱盖下压着一角面膜包装。"
+const MIRROR_CLUE="卫浴  /  站在门里，左边的镜子正好照到门口。"
 func needs_morning_check(first_missing):
  return first_missing and inside and not checked
 
@@ -1011,17 +1035,17 @@ func daily(dt):
   var line=lines.pop_front()
   speaker=line[0]
   caption=PEOPLE[speaker]+"   "+line[1]
-  timer=9 if offer else 2.4
+  timer=9 if offer else (2.4 if active=="hello" else clampf(.98+line[1].length()*.092,1.55,3.0))
   return
  if minutes>=1320 or day!=1: return
  if not done.has("E03") and not gift and dist<2.3 and player.position.x>0:
-  play_event("E03",[2],[[2,"你带吃的没？给我来点。"]])
+  play_event("E03",[2],[[2,"你书包里那袋吃的，拆了没？给我尝口呗。"]])
  elif not done.has("E02") and near(0,4,3) and near(0,2,3.2) and routines[2].wait<=0:
-  play_event("E02",[0,4,2],[[0,"我跟你说，他今天在班里……"],[0,"……"],[2,"哎，明天体育课还踢不踢？"]])
+  play_event("E02",[0,4,2],[[0,"我跟你讲，他今天下课，直接把我那……"],[0,"算了。你自己问他。"],[2,"哎，明儿踢球你带球啊。"]])
  elif not done.has("E01") and near(0,4,2.8):
-  play_event("E01",[0,4],[[4,"我了，今天那数学题谁做出来了？"],[0,"那题不纯送分吗？"],[4,"扎啤，你英语考多少来着？"],[0,"滚。"]])
+  play_event("E01",[0,4],[[4,"扎啤，最后一题借我瞄一眼。"],[0,"卷子给你。别连我名字也抄了。"],[4,"行啊。那你英语卷子也给我瞄一眼？"],[0,"……数学卷子还我。"]])
  elif not done.has("E04") and near(1,2,2.4):
-  play_event("E04",[1,2],[[2,"子睿，来陪我打会游戏。"],[1,"等一下，我这把还没打完。"],[2,"你箱子里还有啥吃的？给我拿点。"]])
+  play_event("E04",[1,2],[[2,"子睿，拉我一下。"],[1,"等我死了先……哎，行了，进吧。"],[2,"你那箱里还有脆笋没？顺手扔我一袋。"]])
  else:
   maybe_share()
 
@@ -1038,8 +1062,16 @@ func reply_key(code):
    msg="小猪子睿把零食收回去了。"
    share_offer.clear()
    return true
- if active=="E01" and code==KEY_G and player.position.distance_to(actors[4].position)<4:
-  msg="我   别问了，英语卷子还在我书包里压着呢。"
+ if active=="hello" and code==KEY_G and not done.has("kick_reply"):
+  done["kick_reply"]=true
+  caption="我    传给你的。谁让你跑那么快。"
+  timer=1.9
+  lines.push_front([4,"我跑的是边线，你传的是隔壁操场！"])
+  return true
+ if active=="E01" and code==KEY_G and not done.has("english_reply") and player.position.distance_to(actors[4].position)<4:
+  done["english_reply"]=true
+  caption="我    别问了，英语卷子还在我书包里压着呢。"
+  timer=2.2
   lines=[[4,"我了，你俩还挺讲义气。"]]
   return true
  if not offer: return false
@@ -1060,8 +1092,9 @@ func ambient_text():
   if player.position.distance_to(actors[who].position)>4.6: return ""
   return PEOPLE[who]+"   "+EXCHANGES[Vector2i(chat_pair[0],chat_pair[1])][turn]
  if speaker<0 or player.position.distance_to(actors[speaker].position)>4.6: return ""
+ if active=="hello" and not done.has("kick_reply"): return caption+"    G 回嘴"
  if offer: return caption+"     F 给  /  N 没有  /  X 拒绝  /  Q 离开"
- return caption+("    G 插话" if active=="E01" and player.position.distance_to(actors[4].position)<4 else "")
+ return caption+("    G 插话" if active=="E01" and not done.has("english_reply") and player.position.distance_to(actors[4].position)<4 else "")
 
 func crossing():
  if opened and not inside and player.position.z<4.54:
@@ -1070,8 +1103,8 @@ func crossing():
   entry.position.y=0
   latch.play()
   msg="门在身后合上了。"
-  var hello=[[4,"我了，你可算回来了！今天球踢得咋样？"]]
-  if near(0,4,4.4) and routines[0].wait>0: hello.append([0,"先把鞋换了啊。"])
+  var hello=[[4,"我了，最后那脚你往哪儿踢呢？"]]
+  if near(0,4,4.4) and routines[0].wait>0: hello.append([0,"哎，鞋底蹭两下！刚拖的。"])
   play_event("hello",[4,0] if hello.size()>1 else [4],hello)
   daily(0)
   saves.remember(self,0)
@@ -1182,7 +1215,7 @@ func interact(id,share):
   if missing and i==0: return
   if not share:
    if offer and i==2:
-    msg="你带吃的没？给我来点。"
+    msg="你书包里那袋吃的，拆了没？给我尝口呗。"
     return
    if not share_offer.is_empty() and share_offer.person==i:
     msg="Y 收下零食 / N 不用了"
@@ -1191,6 +1224,7 @@ func interact(id,share):
    if actors[i].position.y>=-.1:
     var toward=player.position-actors[i].position
     if Vector2(toward.x,toward.z).length()>.1: actors[i].rotation.y=atan2(toward.x,toward.z)
+   pressing=false
    mode="talk"
    talk=i
    social.reset_chat(i)
@@ -1218,8 +1252,13 @@ func interact(id,share):
   mode="bed"
   elapsed=0
  elif id=="床脚" and missing: record_finding("trace","床架贴近地板的位置有几滴暗红色的痕迹。")
- elif id=="蓝色零食箱": note("现场  /  透明箱盖下压着一角面膜包装。")
- elif id in ["阳台窗","窗户"]: window_attempt("observe"); msg="隔着玻璃望出去。"
+ elif id=="蓝色零食箱":
+  note(BOX_CLUE)
+  if day==2 and missing: msg="盒盖下夹着半张面膜包装。Riceton 昨晚用过这个吗？"
+ elif id=="镜子": note(MIRROR_CLUE)
+ elif id=="洗手台": msg="水龙头没拧紧。水珠落进池子，一下，又一下。" if loot==null else "水池边有个褪了色的小挂件。"
+ elif id=="木凳": msg="凳面上有人用笔算了半道题，最后一行拿手抹花了。"
+ elif id in ["阳台窗","窗户"]: window_attempt("observe"); msg="隔着玻璃听不清外面。按 G 敲敲窗。"
  elif id!="": msg=id
 
 func resume_room():
@@ -1275,13 +1314,21 @@ func _input(e):
    if e.keycode==KEY_E and (doors.has(focus) or light_states.has(focus)): interact(focus,false)
    if e.keycode==KEY_ESCAPE: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
    return
- if danger and e.keycode in [KEY_B,KEY_J]: return
+ if danger:
+  if e.keycode==KEY_E and (doors.has(focus) or light_states.has(focus)): interact(focus,false)
+  return
+ if mode=="walk" and inside and e.keycode==KEY_G and focus in ["阳台窗","窗户"] and active=="":
+  window_attempt("tap")
+  sounds.cue("knock",cam.position-cam.basis.z)
+  note("窗边  /  敲了敲玻璃，外面没人回应。")
+  return
  if mode=="walk" and reply_key(e.keycode): return
  if menu(e): return
  if e.keycode==KEY_ESCAPE:
   Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
  if mode=="dead" and e.keycode==KEY_R:
-  if not saves.restore(self,2): saves.restore(self,0)
+  if day==2: saves.reload_morning(self)
+  elif not saves.restore(self,2): saves.restore(self,0)
   return
  if e.keycode==KEY_J and mode in ["walk","book"]:
   mode="walk" if mode=="book" else "book"
@@ -1320,6 +1367,8 @@ func _physics_process(dt):
   shade.color=Color("0a141ec5")
   hud.text="\n\n\n\n     208   /   "+PEOPLE[talk]+"\n\n     "+msg+"\n\n     1 2 3   换食物      F   分享  "+FOOD[selected]+"  × "+str(stock[selected])+"         E   离开"
   hud.text+="\n     C  闲聊        R  索取"
+  if can_question():
+   hud.text+="\n     G  "+("继续追问昨晚的事     /     Q  不再问了" if pressing else "问他箱子里的面膜和昨晚的动静")
   if talk==0 and day==1: hud.text+="        H  劝他夜里听见动静也别管"
   return
  if mode=="book":
@@ -1328,11 +1377,13 @@ func _physics_process(dt):
  if mode=="dead":
   shade.color=Color("230f12")
   hud.text="\n\n\n\n\n                208    /    四周安静了下来。\n\n                R    读取睡前记录         L    选择记录"
+  if day==2: hud.text=hud.text.replace("读取睡前记录","回到追问之前")
   return
  if mode=="night":
   night(dt,Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
   return
  if mode=="walk": advance(dt)
+ if mode=="dead": return
  if mode=="late":
   night(dt,false)
   if mode!="late": return
@@ -1381,10 +1432,16 @@ func _physics_process(dt):
   hud.text+="\n"+("E  爬上左侧窗边的上铺" if by_bunk() else "左侧窗边是我的床。   靠近后按 E 上床")
   return
  if focus=="床脚" and not missing: focus=""
+ if danger:
+  hud.text=msg+"\n"+("E  操作"+focus if doors.has(focus) or light_states.has(focus) else "")
+  return
  if day==2 and missing and near_trace(eye,f): focus="床脚"
  if day==1 and inside and by_bunk() and focus=="" and f.dot(eye.direction_to(UPPER_BED_VIEW))>.5: focus="我 / 周插b"
  if focus in PEOPLE:
   tip="E 交谈    F 分享选中食物"
+  ttl=.2
+ elif focus in ["镜子","蓝色零食箱","木凳","洗手台","阳台窗","窗户"]:
+  tip="E  仔细看看"
   ttl=.2
  elif focus=="遗落的钥匙扣": teach("loot","E 拾取")
  elif focus=="床脚" or (day==2 and focus.begins_with("我")):
@@ -1466,7 +1523,18 @@ func show_roommates():
    if child is Label3D: child.show()
    if child is StaticBody3D: child.collision_layer=1
 
+func can_question():
+ return day==2 and missing and talk==2 and BOX_CLUE in notes and not morning_findings.has("escape")
+
+func hide_missing():
+ stain.show()
+ actors[0].hide()
+ for child in actors[0].get_children():
+  if child is StaticBody3D: child.collision_layer=0
+
 func reset_cycle():
+ hunt=Hunt.new()
+ pressing=false
  sounds.silence()
  show_roommates()
  missing=false
@@ -1501,9 +1569,7 @@ func wake_up():
  missing=gone
  stain.visible=missing
  if missing:
-  actors[0].hide()
-  for child in actors[0].get_children():
-   if child is StaticBody3D: child.collision_layer=0
+  hide_missing()
  player.position=Vector3(1.75,0,-1.36)
  player.rotation.y=.43
  pitch=-.32
@@ -1540,6 +1606,9 @@ func morning(dt):
  morning_wait+=dt
  lighting()
  patrol(dt)
+ if danger:
+  hunt.update(self,dt)
+  return
  if morning_check and routines[4].activity=="door":
   morning_check=false
   checked=true
@@ -1572,13 +1641,16 @@ func morning_talk(i):
   record_finding("talk","舍友也没见到下铺的人。")
  else:
   record_finding("talk","早上起来，六个人都在。")
+ if i==2 and morning_findings.has("escape"): replies[i]="……我刚才走到哪儿去了？"
+ if i==3 and MIRROR_CLUE in notes and missing: replies[i]="你也去洗手间找过了？门一开，我还以为镜子里那人是他。"
  msg=PEOPLE[i]+"    "+replies[i]
 
 func morning_hint():
  if not missing:
   return "第一昼夜结束    /    继续自由活动，或按 L 读取记录"
  if morning_findings.has_all(["door","bed","talk","trace"]):
-  return "第一昼夜结束    /    J 翻阅观察记录     L 读取记录"
+  if morning_findings.has("escape"): return "第一昼夜结束    /    J 翻阅次晨记录     L 读取记录"
+  return "第一昼夜结束    /    "+("找 Riceton 问问昨晚的事。" if BOX_CLUE in notes else "窗边的蓝箱子，盖子好像没扣紧。")
  if morning_wait<5: return "有人在喊周插b。"
  if not morning_findings.has("bed"): return "下铺还留着昨晚的被褥。"
  if not morning_findings.has("talk"): return "听听舍友怎么说。"

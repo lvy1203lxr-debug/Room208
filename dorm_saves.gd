@@ -11,6 +11,7 @@ const SOCIAL=["npc_stock","relation","talk_count","last_talk","request_after","g
 var slots=[{}, {}, {}]
 var path=""
 var write_error=false
+var retry={}
 
 func open_file(filename):
  path=filename
@@ -28,13 +29,38 @@ func open_file(filename):
 
 func remember(g,index):
  if not g.inside or g.day!=1 or g.mode!="walk" or g.daylight.preview_index>=0: return false
+ slots[index]=snapshot(g)
+ write_slots()
+ return true
+
+func snapshot(g):
  var s={"game":{},"social":{},"player":g.player.transform,"actors":[],"doors":{},
   "loot":is_instance_valid(g.loot)}
  for key in WORLD: s.game[key]=g.get(key)
  for key in SOCIAL: s.social[key]=g.social.get(key)
  for n in g.actors: s.actors.append(n.transform)
  for id in g.doors: s.doors[id]=g.doors[id].open
- slots[index]=s.duplicate(true)
+ return s.duplicate(true)
+
+func capture_morning(g):
+ retry=snapshot(g)
+ retry.findings=g.morning_findings.duplicate()
+ retry.check=g.morning_check
+ retry.wait=g.morning_wait
+
+func reload_morning(g):
+ if retry.is_empty(): return
+ var s=retry.duplicate(true)
+ apply_snapshot(g,s)
+ g.day=2
+ g.missing=true
+ g.hide_missing()
+ g.morning_findings=s.findings
+ g.morning_check=s.check
+ g.morning_wait=s.wait
+ g.msg="他还在等我开口。"
+
+func write_slots():
  if path!="":
   var file=FileAccess.open(path+".tmp",FileAccess.WRITE)
   write_error=true
@@ -45,7 +71,6 @@ func remember(g,index):
    var ok=file.get_error()==OK
    file.close()
    if ok: write_error=DirAccess.rename_absolute(path+".tmp",path)!=OK
- return true
 
 func listing():
  var text="208     /     安全记录                         L 或 Esc 返回\n\n"
@@ -61,7 +86,11 @@ func listing():
 
 func restore(g,index):
  if slots[index].is_empty() or g.mode not in ["walk","records","dead"]: return false
- var s=slots[index].duplicate(true)
+ apply_snapshot(g,slots[index].duplicate(true))
+ retry.clear()
+ return true
+
+func apply_snapshot(g,s):
  for key in WORLD: g.set(key,s.game[key])
  for key in SOCIAL: g.social.set(key,s.social[key])
  g.reset_cycle()
@@ -87,4 +116,3 @@ func restore(g,index):
   g.loot.queue_free()
   g.loot=null
  g.lighting()
- return true
