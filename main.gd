@@ -175,12 +175,36 @@ func slab(x,z,w,d,c):
  for i in range(1,int(d/.6)):
   block(self,Vector3(x,.001,z-d/2+i*.6),Vector3(w,.001,.008),"727773")
 
+# Build the exterior wall around real window openings. The glazing remains solid.
+# Each pair in openings is [center, width] along the wall.
+func window_wall(a,b,z,openings,vertical=false):
+ var cursor=a
+ for bounds in openings:
+  var left=bounds[0]-bounds[1]*.5
+  var right=bounds[0]+bounds[1]*.5
+  if left>cursor: partition(cursor,left,z,vertical)
+  var center=bounds[0]
+  var pos=Vector3(z,.395,center) if vertical else Vector3(center,.395,z)
+  var size=Vector3(.12,.79,bounds[1]) if vertical else Vector3(bounds[1],.79,.12)
+  block(self,pos,size,"7b9990",true)
+  pos.y=2.735
+  size.y=.33
+  block(self,pos,size,"ded9c6",true)
+  cursor=right
+ if cursor<b: partition(cursor,b,z,vertical)
+
 func pane(x,z,w,vertical=false):
  var n=Node3D.new()
  add_child(n)
  n.position=Vector3(x,0,z)
  if vertical: n.rotation.y=-PI/2
- sky_panels.append(block(n,Vector3(0,1.68,0),Vector3(w,1.78,.16),"67899d"))
+ var glass=block(n,Vector3(0,1.68,0),Vector3(w,1.78,.055),"abcadd",true,"阳台窗" if x>0 else "窗户")
+ glass.material_override.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+ glass.material_override.albedo_color=Color(0.67,0.79,0.87,0.10)
+ glass.material_override.roughness=0.32
+ glass.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ glazing.append(glass)
+ daylight.add_window(Vector3(x,2.12,z),Vector3.RIGHT if vertical else Vector3.BACK,w)
  for i in range(5):
   block(n,Vector3((i-2)*w/4,1.68,0),Vector3(.04,1.82,.19),IRON)
  block(n,Vector3(0,.79,0),Vector3(w,.08,.37),WHITE)
@@ -195,7 +219,7 @@ func apartment():
  slab(-6.15,0,4.3,2.5,"ac9a81")
  slab(-2,0,4,2.5,"a7a69d")
  slab(-2,3.125,4,3.75,"93adab")
- partition(-5.6,6.4,-5)
+ window_wall(-5.6,6.4,-5,[[-3.75,3.32],[3.2,5.85]])
  partition(-4,.97,5)
  partition(2.21,6.4,5)
  block(self,Vector3(1.59,2.56,5),Vector3(1.24,.68,.12),WHITE,true)
@@ -220,12 +244,12 @@ func apartment():
  clip.data=samples
  latch.stream=clip
  partition(-5,5,6.4,true)
- partition(-5,-1.25,-5.6,true)
+ window_wall(-5,-1.25,-5.6,[[-4.3,1.1]],true)
  partition(-5,-1.25,0,true)
  partition(1.25,5,0,true)
  partition(1.25,5,-4,true)
- partition(-1.25,1.25,-8.3,true)
- partition(-8.3,-2.6,-1.25)
+ window_wall(-1.25,1.25,-8.3,[[-.57,1.05]],true)
+ window_wall(-8.3,-2.6,-1.25,[[-7.44,1.4]])
  partition(-1.4,0,-1.25)
  partition(-8.3,-2.7,1.25)
  partition(-1.5,0,1.25)
@@ -300,7 +324,8 @@ var loot
 var stride=0.0
 var routines=[]
 var saved_poses=[]
-var sky_panels=[]
+var daylight = preload("res://daylight.gd").new()
+var glazing=[]
 var world=WorldEnvironment.new()
 const BEDS=[Vector3(.65,.66,-3.1),Vector3(5.72,1.78,-3.1),Vector3(5.72,.66,-3.1),Vector3(5.72,1.78,-.59),Vector3(5.72,.66,-.59)]
 
@@ -308,7 +333,7 @@ func setup_day():
  add_child(world)
  world.environment=Environment.new()
  world.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
- world.environment.ambient_light_color=Color("acbfd7")
+ daylight.setup(world.environment)
  block(self,Vector3(2.56,1.37,4.89),Vector3(.21,.29,.07),WHITE,true,"客厅灯")
  block(self,Vector3(2.56,1.38,4.84),Vector3(.13,.15,.05),IRON)
  tag(self,Vector3(2.56,1.67,4.8),"灯")
@@ -334,11 +359,7 @@ func setup_day():
  lighting()
 
 func lighting():
- var sun=clamp((1170-minutes)/170,.0,1.0)
- if mode=="night" or mode=="dead": sun=0
- world.environment.ambient_light_energy=.12+.58*sun
- for m in sky_panels:
-  m.material_override.albedo_color=Color("101a2a").lerp(Color("92bfda"),sun)
+ daylight.apply(minutes,mode=="night" or mode=="dead")
  for i in range(lamps.size()):
   lamps[i].light_energy=.16 if mode=="night" or mode=="dead" else (0.0 if i<2 and not lit else 1.4)
 
@@ -486,6 +507,7 @@ func menu(e):
 
 func _ready():
  font.font_names=PackedStringArray(["Microsoft YaHei","SimHei","Noto Sans CJK SC"])
+ add_child(daylight)
  apartment()
  setup_day()
  avatar=person(Vector3.ZERO,"395f61",-1)
@@ -650,7 +672,7 @@ func crossing():
   daily(0)
 
 func advance(dt):
- if not inside or mode!="walk": return
+ if not inside or mode!="walk" or daylight.preview_index>=0: return
  minutes=min(1379.0,minutes+dt*3.0)
  lighting()
  patrol(dt)
@@ -724,7 +746,7 @@ func interact(id,share):
   elapsed=0
  elif id=="床脚" and missing: note("现场  /  梯子后面有几滴暗红的东西。")
  elif id=="蓝色零食箱": note("现场  /  透明箱盖下压着一角面膜包装。")
- elif id=="阳台窗": window_attempt("observe"); msg="隔着玻璃望出去。"
+ elif id in ["阳台窗","窗户"]: window_attempt("observe"); msg="隔着玻璃望出去。"
  elif id!="": msg=id
 
 func resume_room():
@@ -747,6 +769,22 @@ func _input(e):
   pitch=clamp(pitch-e.relative.y*.0025,-1.35,1.2)
  if e is InputEventMouseButton and e.pressed: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
  if not (e is InputEventKey and e.pressed and not e.echo): return
+ # Lighting inspection changes neither clock nor story. Movement and existing
+ # room-light/door controls remain available for comparison.
+ if mode=="walk" and inside and not danger:
+  if e.keycode==KEY_F9:
+   daylight.next_preview()
+   lighting()
+   return
+  if e.keycode==KEY_F10:
+   daylight.end_preview()
+   lighting()
+   return
+  if daylight.preview_index>=0:
+   if e.keycode==KEY_V: third=not third
+   if e.keycode==KEY_E and (doors.has(focus) or focus=="客厅灯"): interact(focus,false)
+   if e.keycode==KEY_ESCAPE: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+   return
  if danger and e.keycode in [KEY_B,KEY_J]: return
  if mode=="walk" and reply_key(e.keycode): return
  if menu(e): return
@@ -862,4 +900,7 @@ func _physics_process(dt):
  elif focus=="入户门" or doors.has(focus): teach("door","E 操作门")
  elif focus!="": teach("use","E 互动")
  hud.text="208   /   %02d:%02d     %s     B 背包    J 手册\n%s\n%s\n%s"%[int(minutes/60),int(minutes)%60,FOOD[selected],focus,msg,tip if ttl>0 else ""]
- hud.text+="\n\n"+ambient_text()
+ if daylight.preview_index>=0:
+  hud.text+="\n\n光照预览 %02d:%02d  |  F9 下一时段  F10 返回正常时间"%[int(daylight.displayed_minutes/60),int(daylight.displayed_minutes)%60]
+ else:
+  hud.text+="\n\n"+ambient_text()
