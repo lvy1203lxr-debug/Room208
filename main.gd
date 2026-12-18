@@ -13,6 +13,9 @@ var actors=[]
 var notes=[]
 var allies=[]
 var lamps=[]
+var light_groups={"客厅灯":[],"大房间灯":[],"小房间灯":[],"卫浴灯":[]}
+var light_states={"客厅灯":true,"大房间灯":true,"小房间灯":true,"卫浴灯":true}
+var light_switches={}
 var snacks:
  get: return stock[0]+stock[1]+stock[2]
 var gift=false
@@ -227,10 +230,6 @@ func apartment():
  partition(5,8.2,-.21,true)
  partition(5,8.2,3.39,true)
  partition(-.21,3.39,8.2)
- var hall=OmniLight3D.new()
- add_child(hall)
- hall.position=Vector3(1.6,2.4,6.6)
- hall.omni_range=3
  add_child(entry)
  add_child(latch)
  var clip=AudioStreamWAV.new()
@@ -304,14 +303,36 @@ func apartment():
  person(Vector3(4.05,0,-2.55),"863e36",2)
  person(Vector3(-4.18,0,-2.33),"16191e",3)
  person(Vector3(1.09,0,2.68),"52766a",4)
- for pos in [Vector3(2.8,2.6,2.5),Vector3(3,2.6,-2),Vector3(-2.8,2.6,-3.2),Vector3(-6.1,2.6,0),Vector3(-2,2.6,0),Vector3(-2.7,2.6,2.44),Vector3(-.8,2.6,3.3),Vector3(-2.7,2.6,4.3)]:
-  var light=OmniLight3D.new()
-  add_child(light)
-  light.position=pos
-  light.omni_range=5.2 if pos.x>0 else 3.6
-  light.light_energy=1.4
-  lamps.append(light)
-  block(self,pos+Vector3(0,.22,0),Vector3(.97,.05,.15),"ffffff")
+ # Neither the corridor inside the apartment nor the external landing has a fixture.
+ add_lamp("客厅灯",Vector3(2.8,2.6,2.5),5.2)
+ add_lamp("客厅灯",Vector3(3,2.6,-2),5.2)
+ add_lamp("大房间灯",Vector3(-2.8,2.6,-3.2),3.6)
+ add_lamp("小房间灯",Vector3(-6.1,2.6,0),3.6)
+ add_lamp("卫浴灯",Vector3(-2.7,2.6,2.44),3.6)
+ add_lamp("卫浴灯",Vector3(-.8,2.6,3.3),3.6)
+ add_lamp("卫浴灯",Vector3(-2.7,2.6,4.3),3.6)
+
+func add_lamp(id,pos,radius):
+ var light=OmniLight3D.new()
+ add_child(light)
+ light.position=pos
+ light.omni_range=radius
+ light.shadow_enabled=true
+ light.light_energy=1.4
+ lamps.append(light)
+ light_groups[id].append(light)
+ block(self,pos+Vector3(0,.22,0),Vector3(.97,.05,.15),"ffffff")
+
+# Switch plate is solid and ray-pickable; the rocker indicates the circuit state.
+func add_light_switch(id,pos,normal):
+ var base=Node3D.new()
+ add_child(base)
+ base.position=pos
+ base.basis=Basis.looking_at(-normal)
+ block(base,Vector3.ZERO,Vector3(.21,.29,.07),WHITE,true,id)
+ var rocker=block(base,Vector3(0,0,.045),Vector3(.13,.15,.035),IRON)
+ light_switches[id]=rocker
+ tag(base,Vector3(0,.29,.1),id)
 
 
 const FOOD=["桶装泡面","袋装竹笋","鱼豆腐"]
@@ -319,7 +340,6 @@ var stock=[2,1,2]
 var selected=2
 var talk=-1
 var minutes=990.0
-var lit=true
 var loot
 var stride=0.0
 var routines=[]
@@ -334,9 +354,10 @@ func setup_day():
  world.environment=Environment.new()
  world.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
  daylight.setup(world.environment)
- block(self,Vector3(2.56,1.37,4.89),Vector3(.21,.29,.07),WHITE,true,"客厅灯")
- block(self,Vector3(2.56,1.38,4.84),Vector3(.13,.15,.05),IRON)
- tag(self,Vector3(2.56,1.67,4.8),"灯")
+ add_light_switch("客厅灯",Vector3(2.56,1.37,4.89),Vector3.FORWARD)
+ add_light_switch("大房间灯",Vector3(-.85,1.37,-1.15),Vector3.BACK)
+ add_light_switch("小房间灯",Vector3(-3.90,1.37,.97),Vector3.RIGHT)
+ add_light_switch("卫浴灯",Vector3(-.85,1.37,1.15),Vector3.FORWARD)
  loot=Node3D.new()
  add_child(loot)
  block(loot,Vector3(4.13,.99,4.32),Vector3(.19,.22,.09),"c56937",true,"遗落的钥匙扣")
@@ -360,8 +381,13 @@ func setup_day():
 
 func lighting():
  daylight.apply(minutes,mode=="night" or mode=="dead")
- for i in range(lamps.size()):
-  lamps[i].light_energy=.16 if mode=="night" or mode=="dead" else (0.0 if i<2 and not lit else 1.4)
+ for id in light_groups:
+  var on=light_states[id]
+  for light in light_groups[id]:
+   light.light_energy=(.16 if mode=="night" or mode=="dead" else 1.4) if on else 0.0
+   light.visible=on
+  if light_switches.has(id):
+   light_switches[id].rotation.x=.16 if on else -.16
 
 func pose(n,swing,seated=false):
  for k in range(2):
@@ -698,10 +724,11 @@ func interact(id,share):
    msg="门开了。"
   return
  if not inside: return
- if id=="客厅灯":
-  lit=not lit
+ if light_states.has(id):
+  if share: return
+  light_states[id]=not light_states[id]
   lighting()
-  msg="客厅灯已打开" if lit else "客厅灯已关"
+  msg=id+("已打开" if light_states[id] else "已关闭")
   return
  if id=="遗落的钥匙扣" and is_instance_valid(loot):
   loot.queue_free()
@@ -782,7 +809,7 @@ func _input(e):
    return
   if daylight.preview_index>=0:
    if e.keycode==KEY_V: third=not third
-   if e.keycode==KEY_E and (doors.has(focus) or focus=="客厅灯"): interact(focus,false)
+   if e.keycode==KEY_E and (doors.has(focus) or light_states.has(focus)): interact(focus,false)
    if e.keycode==KEY_ESCAPE: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
    return
  if danger and e.keycode in [KEY_B,KEY_J]: return
@@ -898,6 +925,7 @@ func _physics_process(dt):
  elif focus=="遗落的钥匙扣": teach("loot","E 拾取")
  elif focus.begins_with("我"): teach("bed","E 上床")
  elif focus=="入户门" or doors.has(focus): teach("door","E 操作门")
+ elif light_states.has(focus): teach("light","E 开关灯")
  elif focus!="": teach("use","E 互动")
  hud.text="208   /   %02d:%02d     %s     B 背包    J 手册\n%s\n%s\n%s"%[int(minutes/60),int(minutes)%60,FOOD[selected],focus,msg,tip if ttl>0 else ""]
  if daylight.preview_index>=0:
