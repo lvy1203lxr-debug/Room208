@@ -1,6 +1,11 @@
 extends Node3D
+const BUILD_VERSION="V0.4.1c"
 const IRON="34464b"
 const WHITE="e3e2d0"
+const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
+const BUNK_SIZE=Vector3(1.04,2.20,2.12)
+const UPPER_BED_VIEW=Vector3(.65,2.18*BUNK_SCALE.y,-3.2)
+var bunks=[]
 const PEOPLE=["周插b","小猪子睿","Riceton","alanfucker","nk喷人王"]
 const CHAT=["这题我能算三种解法。英语题？我能蒙四个答案。","你先玩，我这关就差一分。","我放在窗户边那箱吃的，别乱翻。","耳机没开。我就是懒得摘。","明天踢球？你守门，这回别躲球了。"]
 const INFO=["他说白天肯定没事。","他每次都说只拿一片，最后连袋子都拿走。","","昨晚我听到床梯响，睁眼就看见他站在那儿。","我闭眼装睡，过了一会儿，那脚步声就远了。"]
@@ -63,28 +68,34 @@ func tag(parent,p,t):
  parent.add_child(l)
  l.position=p
 
+# Scale the actual mesh and collision dimensions together without non-uniform
+# scale on physics bodies. Existing furniture centers and bed IDs are unchanged.
+func bunk_part(parent,p,size,color,solid=false,id=""):
+ return block(parent,p*BUNK_SCALE,size*BUNK_SCALE,color,solid,id)
+
 func bunk(x,z,upper="",lower=""):
  var n=Node3D.new()
  add_child(n)
  n.position=Vector3(x,0,z)
+ bunks.append(n)
  var id=upper+" / "+lower if upper else "空床"
- block(n,Vector3(0,1,0),Vector3(.9,2,1.94),IRON,true,id).hide()
+ bunk_part(n,Vector3(0,1,0),Vector3(.9,2,1.94),IRON,true,id).hide()
  for i in [-1,1]:
   for j in [-1,1]:
-   block(n,Vector3(.43*i,1,.94*j),Vector3(.045,2,.045),IRON)
+   bunk_part(n,Vector3(.43*i,1,.94*j),Vector3(.045,2,.045),IRON)
  for h in [.44,1.56]:
-  block(n,Vector3(0,h,0),Vector3(.9,.09,1.94),IRON)
-  block(n,Vector3(0,h+.09,0),Vector3(.86,.1,1.88),WHITE)
-  block(n,Vector3(0,h+.17,-.7),Vector3(.63,.09,.34),"f6f0d5")
-  block(n,Vector3(0,h+.18,.35),Vector3(.87,.11,1.1),"547586" if upper else "929b91")
+  bunk_part(n,Vector3(0,h,0),Vector3(.9,.09,1.94),IRON)
+  bunk_part(n,Vector3(0,h+.09,0),Vector3(.86,.1,1.88),WHITE)
+  bunk_part(n,Vector3(0,h+.17,-.7),Vector3(.63,.09,.34),"f6f0d5")
+  bunk_part(n,Vector3(0,h+.18,.35),Vector3(.87,.11,1.1),"547586" if upper else "929b91")
  for i in [-1,1]:
-  block(n,Vector3(.43*i,1.91,-.22),Vector3(.045,.05,1.45),IRON)
-  block(n,Vector3(.18*i,.89,.97),Vector3(.035,1.68,.04),IRON)
+  bunk_part(n,Vector3(.43*i,1.91,-.22),Vector3(.045,.05,1.45),IRON)
+  bunk_part(n,Vector3(.18*i,.89,.97),Vector3(.035,1.68,.04),IRON)
  for i in range(5):
-  block(n,Vector3(0,.3+i*.29,.97),Vector3(.36,.036,.04),IRON)
+  bunk_part(n,Vector3(0,.3+i*.29,.97),Vector3(.36,.036,.04),IRON)
  if upper:
-  tag(n,Vector3(0,1.5,1),upper)
-  tag(n,Vector3(0,.47,1),lower)
+  tag(n,Vector3(0,1.5,1)*BUNK_SCALE,upper)
+  tag(n,Vector3(0,.47,1)*BUNK_SCALE,lower)
 
 func person(p,c,i):
  var n=Node3D.new()
@@ -347,7 +358,7 @@ var saved_poses=[]
 var daylight = preload("res://daylight.gd").new()
 var glazing=[]
 var world=WorldEnvironment.new()
-const BEDS=[Vector3(.65,.66,-3.1),Vector3(5.72,1.78,-3.1),Vector3(5.72,.66,-3.1),Vector3(5.72,1.78,-.59),Vector3(5.72,.66,-.59)]
+const BEDS=[Vector3(.65,.66*BUNK_SCALE.y,-3.1),Vector3(5.72,1.78*BUNK_SCALE.y,-3.1),Vector3(5.72,.66*BUNK_SCALE.y,-3.1),Vector3(5.72,1.78*BUNK_SCALE.y,-.59),Vector3(5.72,.66*BUNK_SCALE.y,-.59)]
 
 func setup_day():
  add_child(world)
@@ -490,7 +501,7 @@ func bedtime():
   var n=actors[i]
   saved_poses.append([n,n.transform])
   pose(n,0)
-  n.position=BEDS[i]+Vector3(0,.14,.85)
+  n.position=BEDS[i]+Vector3(0,.14,.85*BUNK_SCALE.z)
   n.rotation=Vector3(-PI/2,0,0)
   for child in n.get_children():
    if child is Label3D: child.hide()
@@ -532,6 +543,7 @@ func menu(e):
  return false
 
 func _ready():
+ get_window().title="208 · 公寓 "+BUILD_VERSION
  font.font_names=PackedStringArray(["Microsoft YaHei","SimHei","Noto Sans CJK SC"])
  add_child(daylight)
  apartment()
@@ -838,7 +850,7 @@ func night(dt,closed):
  elapsed+=dt
  shade.visible=closed
  shade.color=Color.BLACK
- cam.position=Vector3(.65,2.15,-3.2)
+ cam.position=UPPER_BED_VIEW-Vector3.UP*.03
  cam.rotation=Vector3(-.14,-PI/2,0)
  avatar.hide()
  hud.text="晚间交接点    /    右键闭眼     Q 返回上床前     T 旧版危险测试"
@@ -860,7 +872,7 @@ func _physics_process(dt):
   elapsed=min(elapsed+dt,1.0)
   var t=smoothstep(0,1,elapsed)
   avatar.hide()
-  cam.position=(checkpoint.p+Vector3.UP*1.59).lerp(Vector3(.65,2.18,-3.2),t)
+  cam.position=(checkpoint.p+Vector3.UP*1.59).lerp(UPPER_BED_VIEW,t)
   cam.rotation=Vector3(-.14,-PI/2,0)
   hud.text="208    /    上铺        E  入睡      Q  下床"
   return

@@ -1,7 +1,7 @@
 extends Node3D
 ## Time-driven lighting for the temporary apartment. Minutes are supplied by the game.
 ## All values describe the provisional art direction, not the story calendar.
-const PREVIEW_TIMES = [990.0, 1050.0, 1110.0, 1170.0, 1320.0, 360.0, 420.0]
+const PREVIEW_TIMES = [990.0, 1050.0, 1110.0, 1170.0, 1320.0, 1380.0, 360.0, 420.0]
 var preview_index := -1
 var sun := DirectionalLight3D.new()
 var fills: Array[SpotLight3D] = []
@@ -52,10 +52,14 @@ static func sample(t: float) -> Dictionary:
  var direction := Vector3(lerpf(0.22, 0.86, smoothstep(700.0, 1150.0, t)), -lerpf(0.28, 1.05, overhead), 0.82).normalized()
  var direct := illumination * smoothstep(350.0, 415.0, t) * (1.0 - smoothstep(1050.0, 1165.0, t))
  var bright_sky := Color("9dbcd2").lerp(Color("e4ab8c"), morning * 0.48).lerp(Color("efaa73"), sunset * 0.85).lerp(Color("809bcc"), blue_hour)
- var sky_color := Color("0c1422").lerp(bright_sky, illumination)
+ # After sunset, atmospheric fill continues fading until 23:00.
+ # Keep the deep-night value across midnight and recover before dawn.
+ var night_depth := maxf(smoothstep(1170.0, 1380.0, t),1.0-smoothstep(240.0,315.0,t))
+ var night_ambient := lerpf(0.035,0.006,night_depth)
+ var sky_color := Color("0c1422").lerp(Color("03060b"),night_depth).lerp(bright_sky, illumination)
  var ambient_color := Color("95afce").lerp(Color("d8dbe0"), illumination * 0.75).lerp(Color("849dcf"), blue_hour * illumination * 0.8)
  var fill_color := Color("c5dbef").lerp(Color("f7d6b4"), illumination * 0.36).lerp(Color("ffbd86"), sunset * (1.0 - blue_hour) * 0.6).lerp(Color("8faad7"), blue_hour)
- return {"day": illumination, "direct": direct, "sun_color": color, "direction": direction, "sky": sky_color, "ambient_color": ambient_color, "fill_color": fill_color}
+ return {"day": illumination, "ambient_energy": night_ambient + 0.38 * illumination, "direct": direct, "sun_color": color, "direction": direction, "sky": sky_color, "ambient_color": ambient_color, "fill_color": fill_color}
 
 func apply(game_minutes: float, legacy_night: bool = false):
  displayed_minutes = PREVIEW_TIMES[preview_index] if preview_index >= 0 else (1320.0 if legacy_night else game_minutes)
@@ -65,7 +69,7 @@ func apply(game_minutes: float, legacy_night: bool = false):
  available_daylight = state.day
  sky.background_color = state.sky
  sky.ambient_light_color = state.ambient_color
- sky.ambient_light_energy = 0.035 + 0.38 * state.day
+ sky.ambient_light_energy = state.ambient_energy
  sun.basis = Basis.looking_at(state.direction)
  sun.light_color = state.sun_color
  sun.light_energy = 1.45 * state.direct

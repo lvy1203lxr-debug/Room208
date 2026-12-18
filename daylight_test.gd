@@ -68,6 +68,16 @@ func run():
   var b=d.sample(i+1)
   assert(b.day<=a.day and absf(a.direct-b.direct)<.025)
   assert(absf(a.sun_color.b-b.sun_color.b)<.025)
+ # No natural sunlight at night, but residual ambient continues fading.
+ var evening=d.sample(1170)
+ var late=d.sample(1320)
+ var deep=d.sample(1380)
+ assert(evening.ambient_energy>late.ambient_energy and late.ambient_energy>deep.ambient_energy)
+ assert(deep.ambient_energy<=.0061)
+ assert(deep.sky.get_luminance()<late.sky.get_luminance())
+ assert(is_equal_approx(d.sample(1439).ambient_energy,d.sample(0).ambient_energy))
+ for i in range(1170,1380):
+  assert(d.sample(i+1).ambient_energy<=d.sample(i).ambient_energy)
  # F9 preview and F10 restore; does not advance the sim.
  g.minutes=1001
  var notes=g.notes.duplicate()
@@ -78,7 +88,7 @@ func run():
  e.keycode=KEY_F9
  g._input(e)
  assert(d.displayed_minutes==990)
- for i in range(6): g._input(e)
+ for i in range(7): g._input(e)
  assert(d.displayed_minutes==420)
  g.advance(10)
  assert(g.minutes==1001 and g.notes==notes and g.stock==stock)
