@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.4.1e"
+const BUILD_VERSION="V0.4.1f"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -21,7 +21,6 @@ var lamps=[]
 var light_groups={"客厅灯":[],"大房间灯":[],"小房间灯":[],"卫浴灯":[]}
 var light_states={"客厅灯":true,"大房间灯":true,"小房间灯":true,"卫浴灯":true}
 var light_switches={}
-var doorway_spill={}
 var snacks:
  get: return stock[0]+stock[1]+stock[2]
 var gift=false
@@ -318,54 +317,11 @@ func apartment():
  # Neither the corridor inside the apartment nor the external landing has a fixture.
  add_lamp("客厅灯",Vector3(2.8,2.6,2.5),5.2)
  add_lamp("客厅灯",Vector3(3,2.6,-2),5.2)
- add_lamp("大房间灯",Vector3(-2.8,2.6,-3.2),3.6)
- add_lamp("小房间灯",Vector3(-6.1,2.6,0),3.6)
- add_lamp("卫浴灯",Vector3(-2.7,2.6,2.44),3.6)
+ add_lamp("大房间灯",Vector3(-2.8,2.6,-3.2),4.2)
+ add_lamp("小房间灯",Vector3(-6.1,2.6,0),4.2)
+ add_lamp("卫浴灯",Vector3(-2.7,2.6,2.44),4.0)
  add_lamp("卫浴灯",Vector3(-.8,2.6,3.3),3.6)
  add_lamp("卫浴灯",Vector3(-2.7,2.6,4.3),3.6)
-
-# Soft spill is a local approximation to room-light bounce through an
-# open doorway. Not a corridor fixture and never independently powered.
-func setup_doorway_spill():
- for id in ["大房间","小房间","卫浴"]:
-  var d=doors[id]
-  var outward=-signf(d.leaf.position.z)
-  # Put a dim diffuse emitter INSIDE the room, so the doorway itself
-  # shapes its contribution. A spotlight outside the opening created
-  # an unrealistic circular beam in the Windows playtest.
-  var fill=OmniLight3D.new()
-  d.frame.add_child(fill)
-  fill.position=Vector3(0,1.25,-outward*.65)
-  fill.omni_range=3.8
-  fill.omni_attenuation=2.0
-  fill.light_specular=0.0
-  fill.shadow_enabled=true
-  fill.shadow_bias=.08
-  fill.light_energy=0.0
-  fill.hide()
-  doorway_spill[id]=fill
-
-# Read physical panel travel, not the target open flag, so light ramps
-# through the moving aperture. This also works while F9 pauses game time.
-func doorway_openness(id):
- var d=doors[id]
- if id=="小房间":
-  var panels=d.leaf.get_children()
-  return clampf((absf(panels[1].position.x-panels[0].position.x)-.55)/1.15,0.0,1.0)
- return clampf(absf(d.leaf.position.x)/1.14,0.0,1.0)
-
-func update_doorway_spill():
- for id in doorway_spill:
-  var fill=doorway_spill[id]
-  var openness=doorway_openness(id)
-  if openness<.005: openness=0.0
-  var source=light_groups[id+"灯"][0]
-  fill.light_color=source.light_color
-  fill.light_energy=source.light_energy*.13*pow(openness,1.3)
-  fill.visible=source.visible and openness>.005 and fill.light_energy>.001
-
-func _process(_dt):
- update_doorway_spill()
 
 func add_lamp(id,pos,radius):
  var light=OmniLight3D.new()
@@ -409,7 +365,6 @@ func setup_day():
  world.environment=Environment.new()
  world.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
  daylight.setup(world.environment)
- setup_doorway_spill()
  add_light_switch("客厅灯",Vector3(2.56,1.37,4.89),Vector3.FORWARD)
  add_light_switch("大房间灯",Vector3(-.85,1.37,-1.35),Vector3.FORWARD)
  add_light_switch("小房间灯",Vector3(-4.65,1.37,-1.15),Vector3.BACK)
@@ -444,7 +399,6 @@ func lighting():
    light.visible=on
   if light_switches.has(id):
    light_switches[id].rotation.x=.16 if on else -.16
- update_doorway_spill()
 
 func pose(n,swing,seated=false):
  for k in range(2):

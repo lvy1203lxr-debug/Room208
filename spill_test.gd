@@ -10,42 +10,37 @@ func run():
  g.minutes=1380
  g.lighting()
  g.interact("客厅灯",false)
- assert(g.doorway_spill.size()==3 and g.lamps.size()==7)
- for id in g.doorway_spill:
-  var light=g.doorway_spill[id]
-  assert(light is OmniLight3D and not light.visible and light.light_energy==0.0 and light.shadow_enabled)
-  assert(light.light_specular==0.0 and light.omni_attenuation>=2.0)
- for id in ["大房间","小房间","卫浴"]:
-  var light=g.doorway_spill[id]
-  var d=g.doors[id]
-  var outside=-signf(d.leaf.position.z)
-  assert(light.position.z*outside<-.5)
-  var fixed_position=light.position
-  g.player.position=d.frame.position+d.frame.basis.z*outside*.7
-  # Preview stops clock, but not door movement or the linked light.
+ # Only the 7 physical room fixtures and 5 pre-existing daylight fills.
+ assert(g.lamps.size()==7)
+ assert(g.find_children("*","OmniLight3D",true,false).size()==7)
+ assert(g.find_children("*","SpotLight3D",true,false).size()==5)
+ var targets={"大房间":Vector3(-1.75,.04,-.64),"小房间":Vector3(-3.1,.04,.25),"卫浴":Vector3(-1.95,.04,.4)}
+ for id in targets:
+  var lamp=g.light_groups[id+"灯"][0]
+  var door=g.doors[id]
+  var target=targets[id]
+  var ceiling=Vector3(target.x,2.8,target.z)
+  assert(lamp.shadow_enabled and lamp.visible and is_equal_approx(lamp.light_energy,1.4))
+  assert(lamp.global_position.distance_to(target)<lamp.omni_range)
+  var closed=g.ray(lamp.global_position,target)
+  assert(closed and closed.collider.get_meta("id","")==id,"expected closed door "+id)
+  g.player.position=door.frame.position-door.frame.basis.z*signf(door.leaf.position.z)*.7
   g.daylight.preview_index=5
   g.lighting()
   g.interact(id,false)
-  await create_timer(.19).timeout
-  assert(g.doorway_openness(id)>0.0 and g.doorway_openness(id)<1.0)
-  var partial=light.light_energy
-  assert(light.visible and partial>0)
-  await create_timer(.4).timeout
-  assert(g.doorway_openness(id)>.99 and light.light_energy>partial and light.visible)
-  assert(is_equal_approx(light.light_energy,1.4*.13) and light.position==fixed_position)
-  for other in g.doorway_spill:
-   if other!=id: assert(not g.doorway_spill[other].visible)
+  await create_timer(.5).timeout
+  assert(door.open)
+  assert(g.ray(lamp.global_position,target).is_empty(),"floor path obstructed "+id)
+  assert(g.ray(lamp.global_position,ceiling),"ceiling should be blocked by lintel "+id)
   g.interact(id+"灯",false)
-  assert(not light.visible and light.light_energy==0.0)
+  assert(not lamp.visible and is_zero_approx(lamp.light_energy))
   g.interact(id+"灯",false)
-  assert(light.visible)
+  assert(lamp.visible)
   g.interact(id,false)
-  await create_timer(.19).timeout
-  assert(light.light_energy>0 and light.light_energy<1.4*.13)
-  await create_timer(.4).timeout
-  assert(not light.visible and is_zero_approx(light.light_energy))
+  await create_timer(.5).timeout
+  assert(not door.open and g.ray(lamp.global_position,target))
   assert(not g.lamps[0].visible)
  g.daylight.end_preview()
  assert(g.minutes==1380)
- print("SPILL PASS: three weak diffuse emitters inside rooms, smooth aperture ramp, lamp linkage, closed-door isolation, preview")
+ print("SPILL PASS: only physical fixtures, open-door floor paths, closed-door and lintel occlusion, lamp switches")
  quit()
