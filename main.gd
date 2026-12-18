@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.4.1c"
+const BUILD_VERSION="V0.4.1d"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -21,6 +21,7 @@ var lamps=[]
 var light_groups={"客厅灯":[],"大房间灯":[],"小房间灯":[],"卫浴灯":[]}
 var light_states={"客厅灯":true,"大房间灯":true,"小房间灯":true,"卫浴灯":true}
 var light_switches={}
+var doorway_spill={}
 var snacks:
  get: return stock[0]+stock[1]+stock[2]
 var gift=false
@@ -323,6 +324,51 @@ func apartment():
  add_lamp("卫浴灯",Vector3(-.8,2.6,3.3),3.6)
  add_lamp("卫浴灯",Vector3(-2.7,2.6,4.3),3.6)
 
+# Soft spill is a local approximation to room-light bounce through an
+# open doorway. Not a corridor fixture and never independently powered.
+func setup_doorway_spill():
+ for id in ["大房间","小房间","卫浴"]:
+  var d=doors[id]
+  var outward=-signf(d.leaf.position.z)
+  var fill=SpotLight3D.new()
+  d.frame.add_child(fill)
+  fill.position=Vector3(0,1.72,outward*.19)
+  fill.basis=Basis.looking_at(Vector3(0,-.58,outward).normalized())
+  fill.spot_range=4.4
+  fill.spot_angle=56
+  fill.spot_attenuation=1.0
+  fill.spot_angle_attenuation=.7
+  fill.shadow_enabled=true
+  fill.shadow_bias=.08
+  fill.light_energy=0.0
+  fill.hide()
+  doorway_spill[id]=fill
+
+# Read physical panel travel, not the target open flag, so light ramps
+# through the moving aperture. This also works while F9 pauses game time.
+func doorway_openness(id):
+ var d=doors[id]
+ if id=="小房间":
+  var panels=d.leaf.get_children()
+  return clampf((absf(panels[1].position.x-panels[0].position.x)-.55)/1.15,0.0,1.0)
+ return clampf(absf(d.leaf.position.x)/1.14,0.0,1.0)
+
+func update_doorway_spill():
+ for id in doorway_spill:
+  var d=doors[id]
+  var fill=doorway_spill[id]
+  var openness=doorway_openness(id)
+  if openness<.005: openness=0.0
+  # Single sliding doors uncover their aperture from the opposite side.
+  fill.position.x=-d.slide*.52*(1.0-openness) if id!="小房间" else 0.0
+  var source=light_groups[id+"灯"][0]
+  fill.light_color=source.light_color
+  fill.light_energy=source.light_energy*1.15*pow(openness,1.3)
+  fill.visible=source.visible and openness>.005 and fill.light_energy>.001
+
+func _process(_dt):
+ update_doorway_spill()
+
 func add_lamp(id,pos,radius):
  var light=OmniLight3D.new()
  add_child(light)
@@ -365,6 +411,7 @@ func setup_day():
  world.environment=Environment.new()
  world.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
  daylight.setup(world.environment)
+ setup_doorway_spill()
  add_light_switch("客厅灯",Vector3(2.56,1.37,4.89),Vector3.FORWARD)
  add_light_switch("大房间灯",Vector3(-.85,1.37,-1.35),Vector3.FORWARD)
  add_light_switch("小房间灯",Vector3(-4.65,1.37,-1.15),Vector3.BACK)
@@ -399,6 +446,7 @@ func lighting():
    light.visible=on
   if light_switches.has(id):
    light_switches[id].rotation.x=.16 if on else -.16
+ update_doorway_spill()
 
 func pose(n,swing,seated=false):
  for k in range(2):
