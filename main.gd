@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.4.3"
+const BUILD_VERSION="V0.5.0"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -143,6 +143,18 @@ func person(p,c,i):
     block(prop,Vector3.ZERO,Vector3(.18,.11,.12),"c59347")
    prop.hide()
    props[kind]=prop
+  # The temporary folding seat follows the seated pose, inside the NPC body.
+  var seat=Node3D.new()
+  n.add_child(seat)
+  block(seat,Vector3(0,.76,0),Vector3(.39,.06,.36),"89643f")
+  for x in [-.15,.15]:
+   for z in [-.13,.13]:
+    block(seat,Vector3(x,.55,z),Vector3(.03,.38,.03),IRON)
+  seat.set_meta("seat",true)
+  seat.hide()
+  if i==3:
+   for side in [-1,1]:
+    block(n,Vector3(.17*side,1.51,0),Vector3(.06,.17,.15),"30343f")
   activity_props.append(props)
  return n
 
@@ -385,6 +397,8 @@ var share_offer={}
 var minutes=990.0
 var loot
 var stride=0.0
+const Life=preload("res://dorm_life.gd")
+var life=Life.new()
 var routines=[]
 var saved_poses=[]
 var daylight = preload("res://daylight.gd").new()
@@ -405,22 +419,9 @@ func setup_day():
  add_child(loot)
  block(loot,Vector3(4.13,.99,4.32),Vector3(.19,.22,.09),"c56937",true,"遗落的钥匙扣")
  tag(loot,Vector3(4.13,1.23,4.32),"钥匙扣")
- # Small deterministic activity loops: duration is real seconds (the game
- # clock still supplies 3 game minutes per second). Bed assignments unchanged.
- var plans=[
-  [[-2.92,-.44,"idle",2.0],[-1.3,.5,"idle",2.0],[1.24,1.6,"math",8.0],[1.85,-.42,"idle",2.0]],
-  [[3.1,-3.5,"phone",5.0],[1.86,-3.42,"snack",4.0],[2.02,-2.02,"phone",6.0],[3.05,-2.45,"idle",2.0]],
-  [[4.05,-2.55,"snack",3.0],[4.32,-1.42,"idle",2.0],[3.25,-.55,"phone",4.0],[3.87,-1.6,"idle",2.0]],
-  [[-4.18,-2.33,"phone",3.5],[-3.65,-3.14,"idle",1.5],[-1.85,-2.85,"phone_seated",7.0],[-5.15,-.25,"phone",10.0],[-5.5,.0,"idle",3.0]],
-  [[1.09,2.68,"idle",2.5],[2.32,1.38,"idle",2.0],[2.41,-.48,"phone",3.0],[.63,.14,"idle",2.0],[4.4,3.65,"wash",5.0]]]
- for i in range(5):
-  var route=[]
-  var actions=[]
-  for step in plans[i]:
-   route.append(Vector2(step[0],step[1]))
-   actions.append([step[2],step[3]])
-  routines.append({"route":route,"actions":actions,"index":1,"wait":float(actions[0][1]),"activity":actions[0][0],"phase":0.0,"retry":0.0,"blocked":0.0,"path":[]})
- # Seats at two rest points
+ for i in range(actors.size()):
+  routines.append(life.create(i,BEDS[i]))
+ # Keep both original stools as solid furniture.
  for p in [Vector3(1.24,0,1.6),Vector3(-1.85,0,-2.85)]:
   block(self,p+Vector3.UP*.42,Vector3(.43,.07,.43),"89643f",true,"木凳")
   for x in [-.16,.16]:
@@ -461,6 +462,7 @@ func pose(n,swing,seated=false):
  for child in n.get_children():
   if child is MeshInstance3D and child.has_meta("shin"): child.visible=seated
   if child.has_meta("activity_prop"): child.hide()
+  if child.has_meta("seat"): child.visible=seated
 
 # Build one walkable grid from the actual collision geometry, not a room
 # boundary guessed for each character. Door panels are checked while walking.
@@ -474,9 +476,6 @@ func build_npc_grid():
   for body in n.find_children("*","StaticBody3D",true,false): excluded.append(body.get_rid())
  for d in doors.values():
   for body in d.leaf.find_children("*","StaticBody3D",true,false): excluded.append(body.get_rid())
- # Existing stools are intentional activity destinations.
- for body in get_children():
-  if body is StaticBody3D and body.get_meta("id","")=="木凳": excluded.append(body.get_rid())
  var shape=BoxShape3D.new()
  shape.size=Vector3(.52,1.6,.52)
  var q=PhysicsShapeQueryParameters3D.new()
@@ -520,7 +519,8 @@ func reroute(i,n,pt):
  if not nav_grid.is_point_solid(dest):
   for tile in nav_grid.get_id_path(origin,dest):
    if tile!=origin: result.append(Vector3(tile.x*NAV_CELL,0,tile.y*NAV_CELL))
-  if origin==dest or not result.is_empty(): result.append(Vector3(pt.x,0,pt.y))
+  if origin==dest or (not result.is_empty() and result.back().distance_to(Vector3(pt.x,0,pt.y))>.01):
+   result.append(Vector3(pt.x,0,pt.y))
  for tile in changed: nav_grid.set_point_solid(tile,false)
  return result
 
@@ -528,11 +528,22 @@ func activity_pose(i):
  var n=actors[i]
  var r=routines[i]
  var kind=r.activity
- var seat=kind in ["math","phone_seated"]
- n.position.y=-.36 if seat else 0.
- if seat: n.rotation.y=PI
+ var seat=kind in Life.SEATED
+ n.position.y=-.36*n.scale.y if seat else 0.
+ if r.destination=="home" and r.step>0:
+  n.rotation.y=PI/2 if i==0 else -PI/2
+ elif kind=="visit":
+  var toward=actors[r.host].position-n.position
+  n.rotation.y=atan2(toward.x,toward.z)
+ elif kind=="toilet": n.rotation.y=-PI/2
  pose(n,0,seat)
- var prop_kind="phone" if kind=="phone_seated" else kind
+ var prop_kind="phone" if kind in ["phone_seated","game"] else kind
+ activity_props[i].phone.rotation.y=PI/2 if kind=="game" else 0.0
+ if kind=="headphones":
+  n.rotation.y+=.08*sin(r.phase*.6)
+  n.get_child(2).rotation.x=-2.65
+  n.get_child(2).position=Vector3(-.28,1.36,.07)
+  n.get_child(3).position=Vector3(-.21,1.50,.04)
  if kind=="wash":
   n.rotation.y=0.0
  if activity_props[i].has(prop_kind) or kind=="wash":
@@ -546,12 +557,14 @@ func activity_pose(i):
    if kind=="wash":
     hand.position.x+=.035*sin(r.phase+side*PI/2)
     hand.position.z+=.025*cos(r.phase)
+   elif kind=="game":
+    hand.position=Vector3(.11*side,1.09+.016*sin(r.phase*3+side),.36)
    elif prop_kind=="phone" and k==1:
     hand.position.y+=.012*sin(r.phase)
   if activity_props[i].has(prop_kind): activity_props[i][prop_kind].show()
 
 func npc_door_wait(n,path):
- for id in ["大房间","小房间","卫浴"]:
+ for id in doors:
   var d=doors[id]
   var start=d.frame.to_local(n.position)
   if abs(start.z)>.85 or abs(start.x)>.85: continue
@@ -583,7 +596,7 @@ func close_npc_doors(dt):
   var occupied=false
   for n in [player]+actors:
    var local=d.frame.to_local(n.position)
-   if abs(local.z)<1.05 and abs(local.x)<1.05:
+   if abs(local.z)<(.78 if id=="厕所" else 1.05) and abs(local.x)<1.05:
     occupied=true
     break
   if occupied:
@@ -594,30 +607,70 @@ func close_npc_doors(dt):
    toggle(id,true)
    if not d.open: auto_doors.erase(id)
 
+func player_in_toilet():
+ return player.position.x<-1.55 and player.position.z>3.55
+
+# A blocked trip is optional. Going home is not. In a narrow passage, back
+# out toward a free cell instead of repeatedly planning through the player.
+func wait_for_space(i,n,r,delay):
+ r.path.clear()
+ r.retry=delay
+ r.blocked+=delay
+ pose(n,0)
+ if r.blocked>=3.0 and r.destination!="home":
+  life.go_home(r)
+  return
+ if r.blocked<.6 or n.position.distance_to(player.position)>1.45: return
+ var away=n.position-player.position
+ away.y=0
+ for angle in [0.0,PI/4,-PI/4,PI/2,-PI/2]:
+  var tile=nav_cell(n.position+away.normalized().rotated(Vector3.UP,angle)*.8)
+  var escape=reroute(i,n,Vector2(tile)*NAV_CELL)
+  if not escape.is_empty() and (escape[0]-n.position).dot(away)>=0:
+   r.path=escape
+   return
+
+# If the player is standing at a bunk, use a nearby point on the same
+# side of the aisle. Keep the original anchor for the next return trip.
+func home_path(i,n,r):
+ var side=1 if i==0 else -1
+ for offset in [Vector2.ZERO,Vector2(.8*side,0),Vector2(.6*side,.6),Vector2(.6*side,-.6)]:
+  var point=r.home+offset
+  var route=reroute(i,n,point)
+  if not route.is_empty():
+   r.target=point
+   return route
+ return []
+
 func patrol(dt):
  for i in range(actors.size()):
   if i==0 and missing: continue
   var n=actors[i]
   var r=routines[i]
-  if i in hold or (not share_offer.is_empty() and share_offer.get("person",-1)==i):
+  if i in hold or (not share_offer.is_empty() and share_offer.person==i):
+   pose(n,0,n.position.y<-.1)
+   continue
+  if i in chat_pair:
+   var other=chat_pair[1] if i==chat_pair[0] else chat_pair[0]
+   var face_other=actors[other].position-n.position
+   if n.position.y>=-.1: n.rotation.y=atan2(face_other.x,face_other.z)
    pose(n,0,n.position.y<-.1)
    continue
   if r.wait>0:
    r.wait=maxf(0,r.wait-dt)
    r.phase+=dt*4.0
    activity_pose(i)
+   if r.wait<=0:
+    life.next_task(i,r,routines,minutes,player_in_toilet())
    continue
   n.position.y=0
   r.activity="walk"
-  var pt=r.route[r.index]
-  var target=Vector3(pt.x,0,pt.y)
+  if r.destination=="toilet" and player_in_toilet(): life.go_home(r)
+  if r.host>=0 and ((missing and r.host==0) or (r.step>0 and not life.at_home(routines[r.host]))):
+   life.go_home(r)
+  var target=Vector3(r.target.x,0,r.target.y)
   if target.distance_to(n.position)<.04:
-   r.path.clear()
-   var task=r.actions[r.index]
-   r.activity=task[0]
-   r.wait=float(task[1])*(1.35 if minutes>=1230 and r.activity in ["math","phone","phone_seated","idle"] else 1.0)
-   r.index=(r.index+1)%r.route.size()
-   r.blocked=0.0
+   life.arrive(i,r,minutes)
    activity_pose(i)
    continue
   if r.retry>0:
@@ -625,15 +678,9 @@ func patrol(dt):
    pose(n,0)
    continue
   if r.path.is_empty():
-   r.path=reroute(i,n,pt)
+   r.path=home_path(i,n,r) if r.destination=="home" else reroute(i,n,r.target)
    if r.path.is_empty():
-    r.retry=.45
-    r.blocked+=.45
-    # Temporary congestion cannot freeze a person forever.
-    if r.blocked>=5.0:
-     r.index=(r.index+1)%r.route.size()
-     r.blocked=0.0
-    pose(n,0)
+    wait_for_space(i,n,r,.4)
     continue
   var next=r.path[0]
   var delta=next-n.position
@@ -642,26 +689,28 @@ func patrol(dt):
    continue
   if npc_door_wait(n,r.path):
    pose(n,0)
+   if not doors.values().any(func(d):return d.busy):
+    wait_for_space(i,n,r,.4)
    continue
   var dir=delta.normalized()
+  var step=dir*min(delta.length(),dt*(.85+float(i)*.025))
   var blocked=false
   for other in [player]+actors:
    if other==n or (missing and other==actors[0]): continue
    var gap=Vector3(other.position.x-n.position.x,0,other.position.z-n.position.z)
-   if gap.length()<.65 and gap.dot(dir)>0:
+   var clearance=.62
+   if other==player:
+    var velocity=Vector3(player.velocity.x,0,player.velocity.z)
+    if gap.dot(velocity)<0: clearance=.95
+   if (gap-step).length()<clearance and gap.dot(dir)>0:
     blocked=true
     break
   if blocked:
-   pose(n,0)
-   r.path.clear()
-   r.retry=.35
-   r.blocked+=.35
-   if r.blocked>=5:
-    r.index=(r.index+1)%r.route.size()
-    r.blocked=0.0
+   wait_for_space(i,n,r,.35)
    continue
   n.rotation.y=lerp_angle(n.rotation.y,atan2(dir.x,dir.z),min(1.0,dt*7))
-  n.position+=dir*min(delta.length(),dt*(.73+float(i)*.025))
+  n.position+=step
+  if n.position.distance_to(next)<.001: r.path.pop_front()
   r.phase+=dt*6
   r.blocked=0.0
   pose(n,.34*sin(r.phase))
@@ -804,6 +853,7 @@ var speaker=-1
 var offer=false
 
 func play_event(key,participants,script):
+ chat_pair.clear()
  active=key
  done[key]=true
  hold=participants
@@ -831,6 +881,48 @@ func answer(reason):
 
 func near(i,j,r):
  return is_instance_valid(actors[i]) and is_instance_valid(actors[j]) and actors[i].position.distance_to(actors[j].position)<r
+
+# Ambient exchanges have no story keys, rewards or choice state. The original
+# events and optional snack offer always take priority over them.
+var chat_pair=[]
+var chat_time=0.0
+var chat_cooldown=32.0
+var neighbor_turn=0
+const EXCHANGES={
+ Vector2i(1,2):["你看，这关得从边上走。","等下，我看看。"],
+ Vector2i(2,1):["还在打这关？","就差最后一下！"],
+ Vector2i(3,4):["你刚才叫我？","我还以为你没听见。"],
+ Vector2i(4,3):["戴着耳机听啥呢？","没放歌，歇会儿。"],
+ Vector2i(0,4):["那题最后一步看懂没？","等会儿，再讲一遍。"],
+ Vector2i(4,0):["这题你写完啦？","嗯，你看这一步。"]
+}
+
+func update_chat(dt):
+ chat_cooldown=maxf(0,chat_cooldown-dt)
+ if active!="" or offer or not share_offer.is_empty() or day!=1 or minutes>=1320:
+  chat_pair.clear()
+  return
+ if not chat_pair.is_empty():
+  chat_time-=dt
+  if chat_time<=0: chat_pair.clear()
+  return
+ if timer>0 or chat_cooldown>0: return
+ var pair=[1,2] if neighbor_turn%2==0 else [4,3]
+ for i in range(routines.size()):
+  if routines[i].activity=="visit" and routines[i].wait>0:
+   pair=[i,routines[i].host]
+   break
+ var a=pair[0]
+ var b=pair[1]
+ if missing and 0 in pair: return
+ if not life.at_home(routines[b]) or routines[a].wait<=0 or not near(a,b,1.65): return
+ if not EXCHANGES.has(Vector2i(a,b)): return
+ if routines[a].activity!="visit":
+  if not life.at_home(routines[a]): return
+  neighbor_turn+=1
+ chat_pair=pair
+ chat_time=4.8
+ chat_cooldown=19.0
 
 func daily(dt):
  if not share_offer.is_empty():
@@ -896,6 +988,11 @@ func reply_key(code):
 func ambient_text():
  if not share_offer.is_empty():
   return "小猪子睿   要不要来一份"+FOOD[share_offer.item]+"？    Y 收下 / N 不用了"
+ if not chat_pair.is_empty() and active=="":
+  var turn=0 if chat_time>2.4 else 1
+  var who=chat_pair[turn]
+  if player.position.distance_to(actors[who].position)>4.6: return ""
+  return PEOPLE[who]+"   "+EXCHANGES[Vector2i(chat_pair[0],chat_pair[1])][turn]
  if speaker<0 or player.position.distance_to(actors[speaker].position)>4.6: return ""
  if offer: return caption+"     F 给  /  N 没有  /  X 拒绝  /  Q 离开"
  return caption+("    G 插话" if active=="E01" and player.position.distance_to(actors[4].position)<4 else "")
@@ -918,6 +1015,7 @@ func advance(dt):
  lighting()
  patrol(dt)
  daily(dt)
+ update_chat(dt)
 
 func teach(key,line):
  if not taught.has(key):

@@ -9,14 +9,17 @@ func run():
  g.inside=true
  g.player.position=Vector3(1.6,0,4)
  var seen={}
- var small_room=false
- var big_room=false
- var autonomous_open=false
- var autonomous_close=false
- var was_open=false
+ var home_ticks=[0,0,0,0,0]
+ var returns=[false,false,false,false,false]
+ var visited=[false,false,false,false,false]
+ var opened={}
+ var closed={}
+ var privacy=false
+ Engine.time_scale=6.0
  var moved=[false,false,false,false,false]
  var starts=g.actors.map(func(n): return n.position)
  for i in range(2500):
+  g.minutes=minf(1379,g.minutes+.15)
   g.patrol(.05)
   for j in range(5):
    var n=g.actors[j]
@@ -28,19 +31,37 @@ func run():
     assert(Vector2(n.position.x-other.x,n.position.z-other.z).length()>.44,"NPC bodies overlapped")
    if r.wait>0:
     seen[r.activity]=true
-   if j==3:
-    if n.position.x<-4.35 and abs(n.position.z)<1.25: small_room=true
-    if n.position.x<0 and n.position.z<-1.6: big_room=true
-  if g.doors["小房间"].open: autonomous_open=true; was_open=true
-  if was_open and not g.doors["小房间"].open: autonomous_close=true
+   if g.life.at_home(r):
+    var bed=g.BEDS[j]
+    var pos=Vector2(n.position.x,n.position.z)
+    assert(pos.distance_to(Vector2(bed.x,bed.z))<1.5)
+    assert(pos.distance_to(r.home)<.05)
+    home_ticks[j]+=1
+    if visited[j]: returns[j]=true
+   if r.wait>0 and r.activity in ["visit","wash","toilet"]:
+    visited[j]=true
+    if r.activity=="visit":
+     assert(g.near(j,r.host,1.65))
+    if r.activity=="toilet":
+     assert(n.position.z>4 and n.position.x<-1.65)
+     if not g.doors["厕所"].open: privacy=true
+   if n.position.z>3.55 and n.position.x<-1.55:
+    assert(r.destination=="toilet" or r.destination=="home")
+  assert(g.routines.filter(func(r):return r.destination=="toilet").size()<=1)
+  for id in ["大房间","卫浴","厕所"]:
+   if g.doors[id].open: opened[id]=true
+   elif opened.has(id): closed[id]=true
   # Headless movement is simulated faster than real time; allow real door
   # tweens to complete before advancing again.
   if g.doors.values().any(func(d):return d.busy):
    await create_timer(.45).timeout
  assert(not false in moved)
- print("seen ",seen," small ",small_room," big ",big_room," open ",autonomous_open," close ",autonomous_close)
- assert(small_room and big_room and autonomous_open and autonomous_close)
- for kind in ["math","phone","snack","phone_seated","wash"]: assert(seen.has(kind),kind)
+ print("Home ticks / 2500 ",home_ticks," activities ",seen," doors ",closed," privacy ",privacy," open ",g.auto_doors," returned ",returns)
+ for count in home_ticks: assert(count>1250)
+ assert(privacy and closed.size()==3 and g.auto_doors.is_empty())
+ assert(returns[2] and returns[4])
+ for kind in ["math","game","headphones","phone","snack","phone_seated","wash","toilet","visit","rest"]:
+  assert(seen.has(kind),kind)
  # Interaction pauses ongoing activity and resumes the same task.
  var r=g.routines[1]
  r.activity="phone"
@@ -66,5 +87,5 @@ func run():
  g.finish()
  g.patrol(.05)
  assert(r.wait<before)
- print("ROUTINE PASS: distinct activities, independent movement, room visit, automatic doors and activity resume")
+ print("ROUTINE PASS: bunk occupancy, distinct activities, visits, toilet, automatic doors and activity resume")
  quit()
