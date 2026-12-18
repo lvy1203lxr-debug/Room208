@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.4.1d"
+const BUILD_VERSION="V0.4.1e"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -330,14 +330,15 @@ func setup_doorway_spill():
  for id in ["大房间","小房间","卫浴"]:
   var d=doors[id]
   var outward=-signf(d.leaf.position.z)
-  var fill=SpotLight3D.new()
+  # Put a dim diffuse emitter INSIDE the room, so the doorway itself
+  # shapes its contribution. A spotlight outside the opening created
+  # an unrealistic circular beam in the Windows playtest.
+  var fill=OmniLight3D.new()
   d.frame.add_child(fill)
-  fill.position=Vector3(0,1.72,outward*.19)
-  fill.basis=Basis.looking_at(Vector3(0,-.58,outward).normalized())
-  fill.spot_range=4.4
-  fill.spot_angle=56
-  fill.spot_attenuation=1.0
-  fill.spot_angle_attenuation=.7
+  fill.position=Vector3(0,1.25,-outward*.65)
+  fill.omni_range=3.8
+  fill.omni_attenuation=2.0
+  fill.light_specular=0.0
   fill.shadow_enabled=true
   fill.shadow_bias=.08
   fill.light_energy=0.0
@@ -355,15 +356,12 @@ func doorway_openness(id):
 
 func update_doorway_spill():
  for id in doorway_spill:
-  var d=doors[id]
   var fill=doorway_spill[id]
   var openness=doorway_openness(id)
   if openness<.005: openness=0.0
-  # Single sliding doors uncover their aperture from the opposite side.
-  fill.position.x=-d.slide*.52*(1.0-openness) if id!="小房间" else 0.0
   var source=light_groups[id+"灯"][0]
   fill.light_color=source.light_color
-  fill.light_energy=source.light_energy*1.15*pow(openness,1.3)
+  fill.light_energy=source.light_energy*.13*pow(openness,1.3)
   fill.visible=source.visible and openness>.005 and fill.light_energy>.001
 
 func _process(_dt):
