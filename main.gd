@@ -1,5 +1,5 @@
 extends Node3D
-const BUILD_VERSION="V0.4.1f"
+const BUILD_VERSION="V0.4.2"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -15,6 +15,11 @@ var hud=Label.new()
 var shade=ColorRect.new()
 var avatar
 var actors=[]
+var activity_props=[]
+var auto_doors={}
+var nav_grid:AStarGrid2D
+const NAV_CELL=.2
+const NPC_FLOORS=[Rect2(0,-5,6.4,10),Rect2(-5.6,-5,5.6,3.75),Rect2(-8.3,-1.25,4.3,2.5),Rect2(-4,-1.25,4,2.5),Rect2(-4,1.25,4,3.75)]
 var notes=[]
 var allies=[]
 var lamps=[]
@@ -121,6 +126,24 @@ func person(p,c,i):
   tag(n,Vector3(0,1.91,0),PEOPLE[i])
   block(n,Vector3(0,.88,0),Vector3(.54,1.76,.39),IRON,true,PEOPLE[i]).hide()
   actors.append(n)
+  # Visible temporary props communicate an activity without extra HUD text.
+  var props={}
+  for kind in ["math","phone","snack"]:
+   var prop=Node3D.new()
+   n.add_child(prop)
+   prop.set_meta("activity_prop",true)
+   prop.position=Vector3(0,1.07,.36)
+   if kind=="math":
+    block(prop,Vector3.ZERO,Vector3(.32,.025,.24),"e7e4ce")
+    for j in range(4): block(prop,Vector3(0,.014,-.08+j*.045),Vector3(.24,.002,.008),"66748a")
+   elif kind=="phone":
+    block(prop,Vector3.ZERO,Vector3(.13,.024,.23),"202a32")
+    block(prop,Vector3(0,.014,0),Vector3(.115,.005,.20),"729196")
+   else:
+    block(prop,Vector3.ZERO,Vector3(.18,.11,.12),"c59347")
+   prop.hide()
+   props[kind]=prop
+  activity_props.append(props)
  return n
 
 func wall(x,z,w,d):
@@ -161,13 +184,20 @@ func doorway(id,x,z,vertical,side,slide):
   return
  block(leaf,Vector3(0,1.09,0),Vector3(1.1,2.18,.055),"916443" if doors.size()<4 else "73979f",true,id)
 
-func toggle(id):
+func toggle(id,automatic=false):
  var d=doors[id]
  if d.busy: return
  var local=d.frame.to_local(player.position)
  if abs(local.z-d.leaf.position.z)<.34 and local.x*d.slide>(-1.48 if id=="小房间" else -.85) and local.x*d.slide<1.95:
-  msg="先离门板远一点。"
+  if not automatic: msg="先离门板远一点。"
   return
+ if d.open:
+  for n in actors:
+   var q=d.frame.to_local(n.position)
+   if abs(q.z-d.leaf.position.z)<.40 and abs(q.x)<1.35:
+    if not automatic: msg="门边有人。"
+    return
+ if not automatic: auto_doors.erase(id)
  d.open=not d.open
  d.busy=true
  var t=create_tween()
@@ -179,7 +209,7 @@ func toggle(id):
  else:
   t.tween_property(d.leaf,"position:x",1.14*d.slide if d.open else 0.0,.38).set_trans(Tween.TRANS_SINE)
  t.tween_callback(func(): d.busy=false)
- msg=id+("已打开" if d.open else "已关闭")
+ if not automatic: msg=id+("已打开" if d.open else "已关闭")
 
 func slab(x,z,w,d,c):
  block(self,Vector3(x,-.06,z),Vector3(w,.12,d),c,true)
@@ -373,15 +403,21 @@ func setup_day():
  add_child(loot)
  block(loot,Vector3(4.13,.99,4.32),Vector3(.19,.22,.09),"c56937",true,"遗落的钥匙扣")
  tag(loot,Vector3(4.13,1.23,4.32),"钥匙扣")
- # Each route uses surveyed waypoints in one room. Doors remain player-operated.
- var routes=[
-  [Vector2(-2.92,-.44),Vector2(-1.3,.5),Vector2(1.24,1.6),Vector2(1.85,-.42)],
-  [Vector2(3.1,-3.5),Vector2(1.86,-3.42),Vector2(2.02,-2.02),Vector2(3.05,-2.45)],
-  [Vector2(4.05,-2.55),Vector2(4.32,-1.42),Vector2(3.25,-.55),Vector2(3.87,-1.6)],
-  [Vector2(-4.18,-2.33),Vector2(-3.65,-3.14),Vector2(-1.85,-2.85),Vector2(-2,-1.91)],
-  [Vector2(1.09,2.68),Vector2(2.32,1.38),Vector2(2.41,-.48),Vector2(.63,.14)]]
+ # Small deterministic activity loops: duration is real seconds (the game
+ # clock still supplies 3 game minutes per second). Bed assignments unchanged.
+ var plans=[
+  [[-2.92,-.44,"idle",2.0],[-1.3,.5,"idle",2.0],[1.24,1.6,"math",8.0],[1.85,-.42,"idle",2.0]],
+  [[3.1,-3.5,"phone",5.0],[1.86,-3.42,"snack",4.0],[2.02,-2.02,"phone",6.0],[3.05,-2.45,"idle",2.0]],
+  [[4.05,-2.55,"snack",3.0],[4.32,-1.42,"idle",2.0],[3.25,-.55,"phone",4.0],[3.87,-1.6,"idle",2.0]],
+  [[-4.18,-2.33,"phone",3.5],[-3.65,-3.14,"idle",1.5],[-1.85,-2.85,"phone_seated",7.0],[-5.15,-.25,"phone",10.0],[-5.5,.0,"idle",3.0]],
+  [[1.09,2.68,"idle",2.5],[2.32,1.38,"idle",2.0],[2.41,-.48,"phone",3.0],[.63,.14,"idle",2.0],[4.4,3.65,"wash",5.0]]]
  for i in range(5):
-  routines.append({"route":routes[i],"index":1,"wait":i*.65,"phase":0.0,"blocked":0.0,"path":[]})
+  var route=[]
+  var actions=[]
+  for step in plans[i]:
+   route.append(Vector2(step[0],step[1]))
+   actions.append([step[2],step[3]])
+  routines.append({"route":route,"actions":actions,"index":1,"wait":float(actions[0][1]),"activity":actions[0][0],"phase":0.0,"retry":0.0,"blocked":0.0,"path":[]})
  # Seats at two rest points
  for p in [Vector3(1.24,0,1.6),Vector3(-1.85,0,-2.85)]:
   block(self,p+Vector3.UP*.42,Vector3(.43,.07,.43),"89643f",true,"木凳")
@@ -412,8 +448,8 @@ func pose(n,swing,seated=false):
   leg.position=Vector3(.11*side,.81-.4*cos(a),.4*sin(a))
   shoe.position=Vector3(.11*side,.81-.74*cos(a),.04+.74*sin(a))
   arm.rotation.x=a*.8
-  arm.position.z=-.29*sin(arm.rotation.x)
-  hand.position.z=-.6*sin(arm.rotation.x)
+  arm.position=Vector3(.28*side,1.03,-.29*sin(arm.rotation.x))
+  hand.position=Vector3(.28*side,.71,-.6*sin(arm.rotation.x))
   if seated:
    leg.rotation.x=-PI/2
    leg.position=Vector3(.11*side,.84,.19)
@@ -422,77 +458,212 @@ func pose(n,swing,seated=false):
   else: leg.scale.y=1
  for child in n.get_children():
   if child is MeshInstance3D and child.has_meta("shin"): child.visible=seated
+  if child.has_meta("activity_prop"): child.hide()
 
-# Grid limited to each roommate's walkable area, 20 cm cells.
+# Build one walkable grid from the actual collision geometry, not a room
+# boundary guessed for each character. Door panels are checked while walking.
+func build_npc_grid():
+ nav_grid=AStarGrid2D.new()
+ nav_grid.region=Rect2i(-42,-25,75,51)
+ nav_grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+ nav_grid.update()
+ var excluded:Array[RID]=[player.get_rid()]
+ for n in actors:
+  for body in n.find_children("*","StaticBody3D",true,false): excluded.append(body.get_rid())
+ for d in doors.values():
+  for body in d.leaf.find_children("*","StaticBody3D",true,false): excluded.append(body.get_rid())
+ # Existing stools are intentional activity destinations.
+ for body in get_children():
+  if body is StaticBody3D and body.get_meta("id","")=="木凳": excluded.append(body.get_rid())
+ var shape=BoxShape3D.new()
+ shape.size=Vector3(.52,1.6,.52)
+ var q=PhysicsShapeQueryParameters3D.new()
+ q.shape=shape
+ q.exclude=excluded
+ for x in range(-42,33):
+  for z in range(-25,26):
+   var tile=Vector2i(x,z)
+   var pos=Vector2(tile)*NAV_CELL
+   var on_floor=false
+   for floor_area in NPC_FLOORS:
+    if floor_area.has_point(pos): on_floor=true; break
+   if not on_floor:
+    nav_grid.set_point_solid(tile)
+    continue
+   q.transform=Transform3D(Basis(),Vector3(pos.x,.88,pos.y))
+   if not get_world_3d().direct_space_state.intersect_shape(q,1).is_empty():
+    nav_grid.set_point_solid(tile)
+
+func nav_cell(p):
+ return Vector2i((Vector2(p.x,p.z)/NAV_CELL).round())
+
 func reroute(i,n,pt):
- var areas=[Rect2(-3,-.6,5,2.4),Rect2(1.6,-3.8,1.8,2),Rect2(2.8,-2.8,1.6,2.8),Rect2(-5,-3.2,3.4,1.4),Rect2(.6,-.6,2,3.4)]
- var area=areas[i]
- var grid=AStarGrid2D.new()
- grid.region=Rect2i(Vector2i((area.position*5).round()),Vector2i((area.size*5).round())+Vector2i.ONE)
- grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
- grid.update()
- if i==0:
-  for x in range(-15,3):
-   for y in range(4,10): grid.set_point_solid(Vector2i(x,y))
+ if nav_grid==null: build_npc_grid()
+ var origin=nav_cell(n.position)
+ var dest=Vector2i((pt/NAV_CELL).round())
+ if not nav_grid.region.has_point(origin) or not nav_grid.region.has_point(dest): return []
+ if nav_grid.is_point_solid(origin) or nav_grid.is_point_solid(dest): return []
+ # Dynamic occupancy is temporary: restore the static grid after each search.
+ var changed=[]
  for body in [player]+actors:
-  if not is_instance_valid(body) or body==n: continue
-  var center=Vector2(body.position.x,body.position.z)*5
-  for x in range(-4,5):
-   for y in range(-4,5):
-    var tile=Vector2i(center.round())+Vector2i(x,y)
-    if grid.region.has_point(tile) and Vector2(tile).distance_to(center)<3.9: grid.set_point_solid(tile)
- var origin=Vector2i((Vector2(n.position.x,n.position.z)*5).round())
- var target=Vector2i((pt*5).round())
- grid.set_point_solid(origin,false)
+  if body==n or (missing and body==actors[0]): continue
+  var center=Vector2(body.position.x,body.position.z)/NAV_CELL
+  for x in range(-3,4):
+   for z in range(-3,4):
+    var tile=Vector2i(center.round())+Vector2i(x,z)
+    if tile!=origin and nav_grid.region.has_point(tile) and Vector2(tile).distance_to(center)<3.2 and not nav_grid.is_point_solid(tile):
+     nav_grid.set_point_solid(tile)
+     changed.append(tile)
  var result=[]
- for tile in grid.get_id_path(origin,target):
-  if tile!=origin: result.append(Vector3(tile.x*.2,0,tile.y*.2))
- if result.size(): result.append(Vector3(pt.x,0,pt.y))
+ if not nav_grid.is_point_solid(dest):
+  for tile in nav_grid.get_id_path(origin,dest):
+   if tile!=origin: result.append(Vector3(tile.x*NAV_CELL,0,tile.y*NAV_CELL))
+  if origin==dest or not result.is_empty(): result.append(Vector3(pt.x,0,pt.y))
+ for tile in changed: nav_grid.set_point_solid(tile,false)
  return result
+
+func activity_pose(i):
+ var n=actors[i]
+ var r=routines[i]
+ var kind=r.activity
+ var seat=kind in ["math","phone_seated"]
+ n.position.y=-.36 if seat else 0.
+ if seat: n.rotation.y=PI
+ pose(n,0,seat)
+ var prop_kind="phone" if kind=="phone_seated" else kind
+ if kind=="wash":
+  n.rotation.y=0.0
+ if activity_props[i].has(prop_kind) or kind=="wash":
+  for k in range(2):
+   var side=k*2-1
+   var arm=n.get_child(k*4+2)
+   var hand=n.get_child(k*4+3)
+   arm.rotation.x=-1.0
+   arm.position.z=.22
+   hand.position=Vector3(.14*side,1.04,.42)
+   if kind=="wash":
+    hand.position.x+=.035*sin(r.phase+side*PI/2)
+    hand.position.z+=.025*cos(r.phase)
+   elif prop_kind=="phone" and k==1:
+    hand.position.y+=.012*sin(r.phase)
+  if activity_props[i].has(prop_kind): activity_props[i][prop_kind].show()
+
+func npc_door_wait(n,path):
+ for id in ["大房间","小房间","卫浴"]:
+  var d=doors[id]
+  var start=d.frame.to_local(n.position)
+  if abs(start.z)>.85 or abs(start.x)>.85: continue
+  var a=start
+  var crosses=false
+  for j in range(mini(path.size(),8)):
+   var b=d.frame.to_local(path[j])
+   if a.z*b.z<=0 and abs(a.z-b.z)>.001:
+    var crossing_x=lerpf(a.x,b.x,a.z/(a.z-b.z))
+    if abs(crossing_x)<.56:
+     crosses=true
+     break
+   a=b
+  if not crosses: continue
+  if not d.open:
+   toggle(id,true)
+   if d.open: auto_doors[id]=1.0
+   return true
+  if d.busy: return true
+ return false
+
+func close_npc_doors(dt):
+ for id in auto_doors.keys():
+  var d=doors[id]
+  if not d.open:
+   auto_doors.erase(id)
+   continue
+  if d.busy: continue
+  var occupied=false
+  for n in [player]+actors:
+   var local=d.frame.to_local(n.position)
+   if abs(local.z)<1.05 and abs(local.x)<1.05:
+    occupied=true
+    break
+  if occupied:
+   auto_doors[id]=1.0
+   continue
+  auto_doors[id]-=dt
+  if auto_doors[id]<=0:
+   toggle(id,true)
+   if not d.open: auto_doors.erase(id)
 
 func patrol(dt):
  for i in range(actors.size()):
   if i==0 and missing: continue
   var n=actors[i]
+  var r=routines[i]
   if i in hold:
    pose(n,0,n.position.y<-.1)
    continue
-  var r=routines[i]
-  var pt=r.route[r.index]
-  var delta=Vector3(pt.x,0,pt.y)-Vector3(n.position.x,0,n.position.z)
   if r.wait>0:
-   r.wait-=dt
-   var sit=i in [0,3] and r.index==3 and Vector2(n.position.x,n.position.z).distance_to(r.route[2])<.05
-   n.position.y=-.36 if sit else 0.0
-   if sit: n.rotation.y=PI
-   pose(n,0,sit)
+   r.wait=maxf(0,r.wait-dt)
+   r.phase+=dt*4.0
+   activity_pose(i)
    continue
   n.position.y=0
-  if delta.length()<.035:
+  r.activity="walk"
+  var pt=r.route[r.index]
+  var target=Vector3(pt.x,0,pt.y)
+  if target.distance_to(n.position)<.04:
    r.path.clear()
-   r.wait=(10.0 if i==0 and r.index==0 else 3.0+i*.3)
-   r.index=(r.index+1)%4
+   var task=r.actions[r.index]
+   r.activity=task[0]
+   r.wait=float(task[1])*(1.35 if minutes>=1230 and r.activity in ["math","phone","phone_seated","idle"] else 1.0)
+   r.index=(r.index+1)%r.route.size()
+   r.blocked=0.0
+   activity_pose(i)
+   continue
+  if r.retry>0:
+   r.retry=maxf(0,r.retry-dt)
+   pose(n,0)
    continue
   if r.path.is_empty():
    r.path=reroute(i,n,pt)
    if r.path.is_empty():
-    r.wait=.45
+    r.retry=.45
+    r.blocked+=.45
+    # Temporary congestion cannot freeze a person forever.
+    if r.blocked>=5.0:
+     r.index=(r.index+1)%r.route.size()
+     r.blocked=0.0
     pose(n,0)
     continue
-  delta=r.path[0]-n.position
+  var next=r.path[0]
+  var delta=next-n.position
   if delta.length()<.025:
    r.path.pop_front()
    continue
+  if npc_door_wait(n,r.path):
+   pose(n,0)
+   continue
   var dir=delta.normalized()
-  var gap=player.position-n.position
-  if gap.length()<.72 and gap.dot(dir)>0:
+  var blocked=false
+  for other in [player]+actors:
+   if other==n or (missing and other==actors[0]): continue
+   var gap=Vector3(other.position.x-n.position.x,0,other.position.z-n.position.z)
+   if gap.length()<.65 and gap.dot(dir)>0:
+    blocked=true
+    break
+  if blocked:
    pose(n,0)
    r.path.clear()
+   r.retry=.35
+   r.blocked+=.35
+   if r.blocked>=5:
+    r.index=(r.index+1)%r.route.size()
+    r.blocked=0.0
    continue
   n.rotation.y=lerp_angle(n.rotation.y,atan2(dir.x,dir.z),min(1.0,dt*7))
-  n.position+=dir*min(delta.length(),dt*.79)
+  n.position+=dir*min(delta.length(),dt*(.73+float(i)*.025))
   r.phase+=dt*6
+  r.blocked=0.0
   pose(n,.34*sin(r.phase))
+ close_npc_doors(dt)
 
 func bedtime():
  saved_poses.clear()
@@ -756,6 +927,10 @@ func interact(id,share):
    if offer and i==2:
     msg="你带吃的没？给我来点。"
     return
+   pose(actors[i],0,actors[i].position.y<-.1)
+   if actors[i].position.y>=-.1:
+    var toward=player.position-actors[i].position
+    if Vector2(toward.x,toward.z).length()>.1: actors[i].rotation.y=atan2(toward.x,toward.z)
    mode="talk"
    talk=i
    msg=CHAT[i]
