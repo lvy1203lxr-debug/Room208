@@ -1281,7 +1281,8 @@ func interact(id,share):
    else: msg="下铺传来翻书的声音。"
    return
   climb()
- elif id=="Riceton的衣柜": msg="衣架上贴着 Riceton 的名字，右边的内衬翘起了一角。"
+ elif id=="Riceton的衣柜":
+  msg="内衬已经翻过了。夹层里只剩一道铜绿。" if chapter.state.cabinet else "衣架上贴着 Riceton 的名字，右边的内衬翘起了一角。"
  elif id=="阳台窗" and chapter.alone():
   chapter.state.window=true
   note("窗外  /  楼下的空地上，是"+PEOPLE[chapter.state.gone.back()]+"。我没敢再看第二眼。")
@@ -1333,7 +1334,6 @@ func _input(e):
   if e is InputEventKey and e.pressed and not e.echo:
    if mode=="night" and e.keycode==KEY_H and watch.signal_bunk():
     sounds.cue("knock",UPPER_BED_VIEW+Vector3.DOWN)
-    say_night("我轻轻叩了两下床架。那边没再动。",2)
    if e.keycode==KEY_C:
     var comforting=watch.crying()
     if watch.call_out(): say_night("我    ……别哭了。" if comforting else "我    ……谁在那儿？",1.1)
@@ -1439,6 +1439,9 @@ func _physics_process(dt):
   cam.position=(checkpoint.p+Vector3.UP*1.59).lerp(UPPER_BED_VIEW,t)
   cam.rotation=Vector3(-.14,-PI/2,0)
   hud.text="208    /    上铺        E  睡到熄灯      Q  下床     /     夜里按住右键闭眼，左键微睁"
+  if not chapter.state.plans.is_empty():
+   hud.text+="\n\n今晚守夜    "+"、".join(chapter.state.plans.map(func(i): return PEOPLE[i]))
+   hud.text+="\n看到 H 提示时，可敲床提醒一次。声音也会传到别处。"
   return
  if mode=="records":
   hud.text=saves.listing()
@@ -1509,6 +1512,9 @@ func _physics_process(dt):
   if pick: reach=eye+eye.direction_to(pick.position)*min(2.4,eye.distance_to(pick.position)+.04)
  var h=ray(eye,reach)
  focus=h.collider.get_meta("id","") if h else ""
+ var aim_direction=eye.direction_to(reach)
+ if focus=="" and chapter.state.armed:
+  focus=nearby_switch(eye,aim_direction)
  if focus=="":
   focus=nearby_npc_focus(eye,f)
  if focus=="":
@@ -1525,7 +1531,6 @@ func _physics_process(dt):
  if danger:
   hud.text=msg+"\n"+("E  操作"+focus if doors.has(focus) or light_states.has(focus) else "")
   return
- var aim_direction=eye.direction_to(reach)
  if missing and focus in ["","我 / 周插b"] and near_trace(eye,aim_direction): focus="床脚"
  if is_instance_valid(loot) and focus in ["","洗手台"] and near_item(eye,aim_direction,KEYCHAIN_POS,"遗落的钥匙扣",.975):
   focus="遗落的钥匙扣"
@@ -1534,7 +1539,14 @@ func _physics_process(dt):
   tip="E 查看     G 打开箱盖" if chapter.can_open_box(self) else "E 查看箱盖"
   ttl=.2
  elif focus=="Riceton的衣柜":
-  tip="E 查看     G 检查内衬" if chapter.state.box and not chapter.state.cabinet else "E 查看"
+  if chapter.state.cabinet: tip="已搜过    E 再看一眼"
+  else: tip="E 查看     G 检查内衬" if chapter.state.box else "E 查看"
+  ttl=.2
+ elif focus=="入户门" and chapter.alone():
+  tip=chapter.door_prompt(self)
+  ttl=.2
+ elif light_states.has(focus) and chapter.state.armed:
+  tip="E 关闭"+focus if light_states[focus] else "已关闭    E 重新打开会复位"
   ttl=.2
  elif focus in PEOPLE:
   tip="E 交谈    F 分享选中食物"
@@ -1682,6 +1694,7 @@ func wake_up():
  var gone=watch.lower_missing
  var later=watch.later
  var losses=watch.losses.duplicate()
+ var signaled=watch.signaled_person
  var early_check=checked
  var findings=morning_findings.duplicate()
  reset_cycle()
@@ -1694,7 +1707,7 @@ func wake_up():
  if gone: chapter.state.gone.append(0)
  if later:
   morning_findings=findings
-  chapter.after_night(self,losses)
+  chapter.after_night(self,losses,signaled)
  missing=0 in chapter.state.gone
  hide_missing()
  player.position=Vector3(1.75,0,-1.36)
@@ -1772,6 +1785,18 @@ func morning(dt):
 
 func near_trace(eye,forward):
  return near_item(eye,forward,stain.position,"床脚",.95)
+
+func nearby_switch(eye,forward):
+ for id in light_switches:
+  var panel=light_switches[id].get_parent()
+  var local_eye=panel.to_local(eye)
+  var direction=panel.global_basis.inverse()*forward
+  if local_eye.z<=0 or direction.z>=-.1: continue
+  # Include the plate's label, with a small margin on either side.
+  var point=local_eye-direction*(local_eye.z/direction.z)
+  if absf(point.x)>.22 or point.y<-.21 or point.y>.38: continue
+  if near_item(eye,forward,panel.global_position,id,.88): return id
+ return ""
 
 func near_item(eye,forward,target,id,min_alignment):
  var delta=target-eye

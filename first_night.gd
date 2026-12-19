@@ -23,16 +23,19 @@ var locked=false
 var events=[]
 var losses=[]
 var notices=[]
-var tapped=false
+var signaled_person=-1
+var signaled_at=0.0
 
 func can_signal():
- return not tapped and not interrupted and not locked and state<FOUND and events.any(func(e):return e.phase==1)
+ return signaled_person<0 and not interrupted and not locked and state<FOUND and events.any(func(e):return e.phase==1)
 
 func signal_bunk():
  if not can_signal(): return false
- tapped=true
+ signaled_at=time
  for event in events:
-  if event.phase==1: event.phase=4
+  if event.phase==1:
+   signaled_person=event.person
+   event.phase=4
  # A short agreed signal is audible, but not the same as speaking.
  responding=true
  voice=maxf(voice,.54)

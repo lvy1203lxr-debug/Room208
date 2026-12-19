@@ -48,7 +48,7 @@ func discuss(g,i,stop):
    var trust="上回你分我吃的，我记得。" if g.social.relation[i]>0 else ""
    g.msg=g.PEOPLE[i]+"   "+trust+LAST[i]
 
-func after_night(g,losses):
+func after_night(g,losses,signaled):
  state.plans.clear()
  for i in losses:
   if i not in state.gone: state.gone.append(i)
@@ -58,6 +58,9 @@ func after_night(g,losses):
   g.msg="晨光照在空床上。"+g.PEOPLE[losses.back()]+" 没有回来。"
   for i in losses: g.notes.append("第 %d 天  /  %s 的床空了。"%[g.day,g.PEOPLE[i]])
   if alone(): g.msg="只有两个人的呼吸声。Riceton 背对着我，一直看着阳台窗。"
+ if signaled>=0 and signaled not in state.gone:
+  g.msg="昨晚敲床后，"+g.PEOPLE[signaled]+" 没再起身。早上他还在。"
+  if not losses.is_empty(): g.msg+="  "+g.PEOPLE[losses.back()]+" 的床却空了。"
 
 func riceton():
  return ["","我昨晚睡得挺死的。怎么了？","有个人一直在叫我。醒了就想不起来是谁。",
@@ -94,6 +97,13 @@ func investigate(g):
   g.note("衣柜内衬  /  另一半检修单和铜片。铜片能装进洗手台的钥匙扣。")
   if caught: g.msg="Riceton    把铜片放回去。"
 
+func door_prompt(g):
+ if state.unlocked: return "走出 208" if g.entry.position.y>3 else "E 推开入户门"
+ if state.armed: return "E 重置四路灯光"
+ if state.window and state.evidence.size()==3 and ready_for_last(g):
+  return "E 用钥匙扣夹住铜片，插进入户门检修孔"
+ return "E 查看门锁"
+
 func door(g):
  if not alone(): return false
  if state.unlocked:
@@ -105,10 +115,14 @@ func door(g):
   g.msg="还没弄清楚灯的先后顺序。再看看他们的床铺。"
  elif not ready_for_last(g):
   g.msg="检修孔还缺一把能插进去的钥匙。"
+ elif state.armed:
+  power_reset(g)
+  g.display_lock()
+  g.msg="按下门把手，四盏指示灯又全亮了。"
  else:
   power_reset(g)
   g.display_lock()
-  g.note("门锁  /  插入铜片后四盏指示灯全亮。按记录的先后顺序关掉四组灯。")
+  g.note("门锁  /  钥匙扣夹住铜片，插进检修孔。四盏指示灯全亮了。")
  return true
 
 func power_reset(g):
@@ -140,9 +154,10 @@ func hint(g):
   if i!=0 and i not in state.evidence: return "对准右侧床架按 E 检查 "+g.PEOPLE[i]+" 留下的东西。"
  if alone():
   if not state.window: return "去客厅阳台窗边，按 E 往下看。"
-  if state.unlocked: return "回到入户门，按 E 推开它，走出 208。"
-  if state.armed: return "J 核对三份记录，按顺序关灯。再试门把手可重置。"
-  return "把铜片嵌进钥匙扣，去试入户门。"
+  if state.unlocked: return "门开了，跨过门槛。" if g.entry.position.y>3 else "回到入户门，按 E 推开它，走出 208。"
+  if state.armed:
+   return "已熄灭 %d / 4    J 翻看床边记录，按顺序关灯。\n开关在门边。两间卧室的在屋内，卫浴的在过道，客厅的在入户门旁。"%state.sequence
+  return "带上铜片和钥匙扣，靠近入户门按 E 插入检修孔。"
  if survivors().size()==1:
   if not state.cabinet: return "大房间里还有 Riceton 的衣柜。找到后按 G 检查内衬。"
   if is_instance_valid(g.loot): return "去洗手台捡起那枚钥匙扣。"

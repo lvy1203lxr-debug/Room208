@@ -78,8 +78,29 @@ func draw_night(g,dt,eyes):
   control="闭眼中    ·    松开右键睁眼"
   if w.crying(): control+="     C 轻声安慰（会出声）"
   elif t<=4: control+="     C 出声"
- if w.can_signal() and not g.late: control+="     H 敲床提醒（会出声）"
+ if eyes==Night.PEEK:
+  control="微睁中    ·    按住右键闭眼     "+("C 轻声安慰（会出声）" if w.crying() else "C 出声")
+ if w.state>=Night.FOUND or w.interrupted: control=""
  g.hud.text="23:00    /    "+control+"\n\n"+line
+ if not g.late:
+  var prompt=signal_prompt(g,w)
+  if prompt!="": g.hud.text+="\n\n"+prompt
+
+# This line stays separate from the sound subtitles. Suspicion can rise
+# almost immediately after a knock, while its confirmation is still visible.
+func signal_prompt(g,w):
+ if w.signaled_person>=0 and w.time-w.signaled_at<2.8:
+  return "已敲床两下。"+g.PEOPLE[w.signaled_person]+" 那边安静了。"
+ if w.interrupted or w.state>=Night.FOUND: return ""
+ for event in w.events:
+  var who=g.PEOPLE[event.person]
+  if event.phase==1:
+   if w.can_signal(): return "H  现在敲床提醒 "+who+"（会出声，仅一次）"
+   return "今晚已经敲过一次了。"
+  if event.phase==0 and event.at-w.time<=2.0 and w.signaled_person<0:
+   return who+" 那边的被子动了。等他起身再敲床。"
+  if event.phase==2: return "已经来不及提醒 "+who+" 了。"
+ return ""
 
 # Fill pauses without replacing a voice, a knock or an encounter.
 func quiet_caption(w):
@@ -88,7 +109,10 @@ func quiet_caption(w):
  if t>=28.5 and t<31.5 and w.crying(): return "抽泣声隔一会儿才响一声。"
  if not w.later: return ""
  if t>=7 and t<10: return "拖鞋声近了。"
- if t>=11 and t<14: return "我把手缩进了被子里。"
+ if t>=11 and t<14:
+  if w.events.is_empty(): return "今晚没人说要起来。我还是把手搭在了床沿。"
+  if w.last_night: return "我摸到床沿，想起了我们约好的暗号。"
+  return "我把手缩进了被子里。"
  if t>=15 and t<18: return "枕头底下，自己的心跳听得一清二楚。"
  if t>=19 and t<21.5: return "我忍着没翻身。"
  if t>=22 and t<24.5: return "脚步声朝客厅那头去了。"
