@@ -135,11 +135,29 @@ func collect_tools():
  assert(g.loot==null and "已收好" in g.hud.text)
  key(KEY_B)
 
+func toggle_panel(id):
+ var panel=g.light_switches[id].get_parent()
+ var p=panel.position+panel.basis.z*.8
+ await aim(Vector3(p.x,0,p.z),panel.position,id)
+ key(KEY_E)
+
+func inspect_lock():
+ await aim(Vector3(1.59,0,4),Vector3(1.59,1.32,5),"入户门")
+ key(KEY_G)
+ assert(g.chapter.state.panel)
+
 func exit_dorm():
  await aim(Vector3(3.25,0,-3.5),Vector3(3.25,1.5,-5),"阳台窗")
  key(KEY_E)
  assert(g.mode=="window")
  key(KEY_Q)
+ if g.chapter.state.tested.is_empty():
+  await entry()
+  assert(not g.chapter.state.armed)
+  await inspect_lock()
+  await toggle_panel("客厅灯")
+  await inspect_lock()
+  assert("客厅灯" in g.chapter.state.tested)
  await entry()
  assert("E 用钥匙扣" in g.hud.text)
  assert(g.chapter.state.armed and g.entry.position.y==0)

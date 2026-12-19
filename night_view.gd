@@ -1,5 +1,19 @@
 extends RefCounted
 const Night=preload("res://first_night.gd")
+const FIRST_CUES=[
+ [0.0,"paper","周插b    等一下，我把卷子收了。"],
+ [2.9,"creak","小猪子睿    啊？谁把我充电线拔了……"],
+ [5.6,"step","一双拖鞋从窗边蹭过来。"],
+ [8.2,"breath","我屏住气。那口呼吸还在。"],
+ [10.6,"creak","下铺翻了个身。"],
+ [12.9,"paper","一页纸沿着墙滑了下去。"],
+ [15.9,"step","又是那双拖鞋。这次从梯子边绕了回来。"],
+ [18.7,"breath","枕头旁边，有人吸了一口气。"],
+ [21.6,"creak","压在床沿的重量慢慢松了。"],
+ [24.8,"sob","客厅有人在哭。声音压得很低。"],
+ [29.0,"breath","我把被子往上拉了一点。"],
+ [33.0,"bird","隔着窗子，听见第一声鸟叫。"]
+]
 const CUES=[
  [0.0,"creak","咯吱。床架轻轻晃了一下。"],
  [3.0,"step","窗边传来拖鞋擦过地面的声音。"],
@@ -35,6 +49,8 @@ func draw_night(g,dt,eyes):
   g.lid.position=Vector2(0,size.y*.555)
  if t<0:
   g.hud.text="22:00      /      "+("咚。   ".repeat(g.knocks) if g.knocks<3 else "宿管    熄灯了，十一点前都上床。")
+  if g.day==1 and t> -3.7:
+   g.hud.text+="\n\nnk喷人王    行了行了。谁手机还亮着？"
   return
  # Lift only the exposure of the dark-adapted view. No additional fixtures.
  g.world.environment.ambient_light_energy=.105
@@ -48,12 +64,16 @@ func draw_night(g,dt,eyes):
  g.mask.visible=t>=3 and not w.interrupted
  if t>=3 and not w.interrupted: move_actor(g,n,w)
  if not w.interrupted:
-  while g.cue_index<CUES.size() and t>=CUES[g.cue_index][0]:
-   var cue=CUES[g.cue_index]
+  var cues=FIRST_CUES if g.day==1 else CUES
+  while g.cue_index<cues.size() and t>=cues[g.cue_index][0]:
+   var cue=cues[g.cue_index]
    g.cue_index+=1
    if w.later and cue[0] in [7.5,10.6,14.3,17.6,21.5]: continue
-   g.sounds.cue(cue[1],n.position+Vector3.UP)
-   g.say_night(cue[2],2.3)
+   if g.day==1:
+    first_cue(g,w,cue,n)
+   else:
+    g.sounds.cue(cue[1],n.position+Vector3.UP)
+    g.say_night(cue[2],2.3)
   if t>=g.next_sound:
    if (t>3 and t<9) or (t>21 and t<24):
     g.sounds.cue("step",n.position)
@@ -85,6 +105,30 @@ func draw_night(g,dt,eyes):
  if not g.late:
   var prompt=signal_prompt(g,w)
   if prompt!="": g.hud.text+="\n\n"+prompt
+
+func first_cue(g,w,cue,n):
+ var origin=n.position+Vector3.UP
+ var line=cue[2]
+ var sound=cue[1]
+ match cue[0]:
+  0.0:
+   origin=g.BEDS[0]
+   if g.chapter.state.pencil: line="周插b    你的笔……算了，明早还你。"
+  2.9: origin=g.BEDS[1]
+  10.6:
+   origin=g.BEDS[0]
+   if w.lower_alert: line="下铺没起身。被角擦了一下铁架。"
+  12.9:
+   origin=g.BEDS[0]
+   if w.lower_missing:
+    sound="pencil"
+    line="咚。底下突然一轻，一支笔顺着梯子滚了下去。"
+   elif w.lower_alert: line="纸翻了一角。下面的呼吸声还是那么匀。"
+  29.0:
+   if w.lower_missing: line="我等着下铺像往常一样骂一句。什么都没听见。"
+  33.0: origin=Vector3(2.8,2,-4.8)
+ g.sounds.cue(sound,origin)
+ g.say_night(line,2.3)
 
 # This line stays separate from the sound subtitles. Suspicion can rise
 # almost immediately after a knock, while its confirmation is still visible.

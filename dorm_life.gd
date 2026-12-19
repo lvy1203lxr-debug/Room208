@@ -47,7 +47,7 @@ func arrive(i,r,minutes):
    r.step+=1
    r.activity=task[0]
    r.wait=task[1]*(1.35 if minutes>=1230 else 1.0)
-  "visit","wash","toilet","door":
+  "visit","wash","toilet","door","search":
    r.activity=r.destination
    r.wait=6.0
 

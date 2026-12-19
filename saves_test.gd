@@ -57,6 +57,17 @@ func run():
  assert(g.notes.size()==1 and g.stock==[2,1,1])
  assert(g.saves.restore(g,3))
  assert(g.day==2 and not g.missing)
+ # V0.8.2 slots can already have a partially solved panel.
+ var old_panel=g.saves.slots[3].duplicate(true)
+ old_panel.chapter={"gone":[0,1,3,4],"plans":[],"box":true,"cabinet":true,
+  "window":true,"armed":true,"sequence":2,"unlocked":false,"evidence":[1,3,4]}
+ old_panel.game.light_states={"大房间灯":false,"小房间灯":false,"卫浴灯":true,"客厅灯":true}
+ g.saves.apply_snapshot(g,old_panel)
+ assert(g.chapter.state.tested.is_empty() and g.chapter.state.sequence==2)
+ assert(g.chapter.state.search.is_empty() and g.chapter.conclusions()==3)
+ g.interact("卫浴灯",false)
+ g.interact("客厅灯",false)
+ assert(g.chapter.state.unlocked)
  # Read a three-slot archive without any of the new chapter fields.
  var legacy=g.saves.slots.slice(0,3).duplicate(true)
  for s in legacy:

@@ -101,7 +101,8 @@ func apply_snapshot(g,s):
  for key in SOCIAL: g.social.set(key,s.social[key])
  g.reset_cycle()
  g.chapter=g.Chapter.new()
- if s.has("chapter"): g.chapter.state=s.chapter
+ # Older slots have no test readings, rescue reports or search events.
+ if s.has("chapter"): g.chapter.state.merge(s.chapter,true)
  g.day=s.get("day",1)
  g.missing=0 in g.chapter.state.gone
  g.morning_findings=s.get("findings",{})

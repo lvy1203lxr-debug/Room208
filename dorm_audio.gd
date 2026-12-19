@@ -6,8 +6,9 @@ var clips={}
 func _ready():
  var rng=RandomNumberGenerator.new()
  rng.seed=208
- for kind in ["knock","step","creak","sob","breath","hit","bird"]:
-  var length={"knock":.25,"step":.32,"creak":.8,"sob":1.55,"breath":1.1,"hit":.6,"bird":.52}[kind]
+ var lengths={"knock":.25,"step":.32,"creak":.8,"sob":1.55,"breath":1.1,"hit":.6,"bird":.52,"paper":.85,"pencil":1.23}
+ for kind in lengths:
+  var length=lengths[kind]
   var clip=AudioStreamWAV.new()
   clip.format=AudioStreamWAV.FORMAT_16_BITS
   clip.mix_rate=22050
@@ -22,6 +23,12 @@ func _ready():
    noise=lerpf(noise,rng.randf_range(-1,1),.18)
    var sample=0.0
    match kind:
+    "paper": sample=noise*.5*sin(PI*u)*(.55+.45*sin(18*t))
+    "pencil":
+     sample=.42*exp(-14*t)*sin(342*t)
+     for bounce in [.29,.55,.74,.86,.94]:
+      var age=t-bounce
+      if age>=0: sample+=(1.2-bounce)*exp(-42*age)*(.45*sin(5890*age)+noise)
     "knock": sample=exp(-20*t)*(sin(950*t)+.48*sin(1670*t)+noise)
     "step": sample=exp(-13*t)*(.65*sin(435*t)+noise*1.5)
     "creak": sample=sin(PI*u)*(.24*sin(2030*t+3*sin(36*t))+.14*sin(3872*t)+noise*.22)

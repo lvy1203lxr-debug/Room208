@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="208 · 公寓 V0.8.2"
+config/name="208 · 公寓 V0.9.0"
 ; Keep user:// on the original Windows save directory across title changes.
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Godot/app_userdata/208 · 公寓 V0.4.1b"

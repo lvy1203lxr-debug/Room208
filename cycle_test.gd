@@ -55,6 +55,7 @@ func run():
  key(g,KEY_E)
  g.night(44,true)
  assert(g.missing and not g.morning_check and g.checked)
+ assert(g.chapter.state.search.seen.has("door") and not g.chapter.state.search.seen.has("call"))
  key(g,KEY_L)
  key(g,KEY_1)
  g.interact("周插b",false)
@@ -65,6 +66,7 @@ func run():
  key(g,KEY_E)
  g.night(44,true)
  assert(g.day==2 and not g.missing and not g.morning_check and not g.stain.visible)
+ assert(g.chapter.state.search.is_empty())
  key(g,KEY_L)
  key(g,KEY_1)
  g.minutes=1319.9
