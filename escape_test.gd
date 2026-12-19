@@ -1,0 +1,167 @@
+extends SceneTree
+
+var g
+func _initialize(): call_deferred("run")
+
+func key(code):
+ var e=InputEventKey.new()
+ e.pressed=true
+ e.keycode=code
+ g._input(e)
+
+# Position at an interaction, then exercise the game's own camera, ray, keys
+# and collision. No direct writes to plot state or the lock sequence.
+func aim(from,target,id):
+ g.player.position=from
+ var dir=(from+Vector3.UP*1.59).direction_to(target)
+ g.player.rotation.y=atan2(-dir.x,-dir.z)
+ g.pitch=asin(dir.y)
+ await physics_frame
+ await physics_frame
+ g._physics_process(.001)
+ if g.focus!=id:
+  print("Expected ",id," got ",g.focus," at ",from)
+  quit(1)
+  return
+
+func speak(i):
+ var p=g.actors[i].position
+ await aim(Vector3(3.45,0,p.z),p+Vector3.UP,g.PEOPLE[i])
+ key(KEY_E)
+ assert(g.mode=="talk")
+
+func sleep_at_bunk():
+ await aim(Vector3(1.8,0,-1.36),Vector3(.65,1.1,-2.6),"我 / 周插b")
+ key(KEY_N if g.day>1 else KEY_E)
+ assert(g.mode=="bed")
+ key(KEY_E)
+ assert(g.mode=="night")
+ for i in 440:
+  if g.mode=="night": g.night(.1,true)
+ assert(g.mode=="walk")
+
+func flip(id):
+ var panel=g.light_switches[id].get_parent()
+ var p=panel.position+panel.basis.z*.8
+ await aim(Vector3(p.x,0,p.z),panel.position,id)
+ key(KEY_E)
+
+func entry():
+ await aim(Vector3(1.59,0,4),Vector3(1.59,1.32,5),"入户门")
+ key(KEY_E)
+
+func run():
+ g=load("res://main.tscn").instantiate()
+ root.add_child(g)
+ g.set_physics_process(false)
+ g.saves.path="res://.godot/escape_test.sav"
+ await aim(Vector3(1.59,0,6.7),Vector3(1.59,1.4,5),"入户门")
+ key(KEY_E)
+ await physics_frame
+ g.player.move_and_collide(Vector3.FORWARD*2.6)
+ g.crossing()
+ assert(g.inside)
+ await entry()
+ await sleep_at_bunk()
+ assert(g.day==2 and g.missing)
+ await entry()
+ assert(g.entry.position.y==0)
+ key(KEY_N)
+ assert(g.mode=="walk")
+ await aim(Vector3(1.8,0,-1.36),Vector3(.65,1.1,-2.6),"我 / 周插b")
+ key(KEY_E)
+ await aim(Vector3(1.85,0,-2.45),g.stain.position,"床脚")
+ key(KEY_E)
+ await speak(3)
+ key(KEY_Q)
+ await aim(Vector3(3.4,0,-3.65),Vector3(4.69,.32,-3.69),"蓝色零食箱")
+ key(KEY_G)
+ assert(g.chapter.state.box and g.danger)
+ # The stolen clue cannot be carried back through a failed attempt.
+ for i in 120:
+  g.advance(.05)
+  if i%3==0: await physics_frame
+  if g.mode=="dead": break
+ assert(g.mode=="dead")
+ key(KEY_R)
+ assert(g.day==2 and not g.chapter.state.box and g.missing)
+ await aim(Vector3(3.4,0,-3.65),Vector3(4.69,.32,-3.69),"蓝色零食箱")
+ key(KEY_G)
+ g.player.position=Vector3(1.5,0,3.9)
+ for i in 150: g.advance(.05)
+ assert(not g.danger and g.mode=="walk")
+ for i in [3,4]:
+  await speak(i)
+  key(KEY_G)
+  key(KEY_Q)
+ assert(g.chapter.state.plans.size()==2)
+ await sleep_at_bunk()
+ assert(g.day==3 and g.chapter.state.gone==[0,3,4])
+ assert(not g.actors[3].visible and not g.actors[4].visible)
+ await aim(Vector3(3.85,0,-.65),Vector3(5.72,1.1,-.65),"alanfucker / nk喷人王")
+ key(KEY_E)
+ key(KEY_E)
+ assert(g.chapter.state.evidence.size()==2)
+ await speak(1)
+ key(KEY_G)
+ key(KEY_Q)
+ assert(g.chapter.state.plans.is_empty())
+ await aim(Vector3(-2,0,-.32),Vector3(-2,1.3,-1.36),"大房间")
+ key(KEY_E)
+ await create_timer(.5).timeout
+ assert(g.doors["大房间"].open)
+ await aim(Vector3(-4,0,-2.59),Vector3(-5.1,1.25,-2.59),"Riceton的衣柜")
+ key(KEY_G)
+ await aim(Vector3(4.13,0,3.35),Vector3(4.13,.99,4.32),"遗落的钥匙扣")
+ key(KEY_E)
+ await speak(1)
+ key(KEY_G)
+ key(KEY_H)
+ key(KEY_Q)
+ await sleep_at_bunk()
+ assert(g.day==4 and g.chapter.survivors()==[1])
+ await speak(1)
+ key(KEY_G)
+ key(KEY_Q)
+ await sleep_at_bunk()
+ assert(g.chapter.alone() and g.day==5)
+ await entry()
+ assert(not g.chapter.state.armed)
+ await aim(Vector3(3.92,0,-2.95),Vector3(5.72,1.7,-3.12),"小猪子睿 / Riceton")
+ key(KEY_E)
+ await aim(Vector3(3.25,0,-3.5),Vector3(3.25,1.5,-5),"阳台窗")
+ key(KEY_E)
+ assert(g.mode=="window")
+ key(KEY_Q)
+ await entry()
+ assert(g.chapter.state.armed and g.entry.position.y==0)
+ await flip("客厅灯")
+ assert(g.chapter.state.sequence==0 and not false in g.light_states.values())
+ await flip("大房间灯")
+ key(KEY_K)
+ await flip("小房间灯")
+ key(KEY_L)
+ key(KEY_2)
+ assert(g.chapter.state.sequence==1 and g.chapter.alone())
+ for id in ["小房间灯","卫浴灯","客厅灯"]: await flip(id)
+ assert(g.chapter.state.unlocked and g.entry.position.y==0)
+ await entry()
+ assert(g.mode=="walk" and g.entry.position.y>3)
+ await physics_frame
+ await physics_frame
+ g.player.move_and_collide(Vector3.BACK*1.8)
+ g._physics_process(.016)
+ assert(g.mode=="escaped" and g.player.position.z>5.36)
+ key(KEY_L)
+ key(KEY_3)
+ assert(g.day==4 and g.chapter.survivors()==[1] and g.actors[1].visible)
+ assert(not g.chapter.state.unlocked and g.entry.position.y==0 and not g.remains.visible)
+ g.climb()
+ key(KEY_E)
+ g.night(30,false)
+ assert(g.mode=="dead")
+ key(KEY_R)
+ assert(g.day==4 and g.chapter.state.plans==[1] and g.mode=="walk")
+ await create_timer(.5).timeout
+ print("ESCAPE PASS: physical entry, clues, twin loss, prevention, last night, lock, threshold, rollback")
+ quit()

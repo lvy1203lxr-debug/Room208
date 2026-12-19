@@ -30,7 +30,9 @@ func finish(g,outcome):
  var r=g.routines[2]
  g.life.go_home(r)
  r.wait=0
- if outcome=="mirror":
+ if outcome=="warden":
+  g.note("门口  /  宿管出现的瞬间，Riceton 停下了。")
+ elif outcome=="mirror":
   g.note("卫浴  /  他对着镜子站了很久，像是没认出自己。")
  else:
   g.note("走廊  /  脚步声停了。他好像不记得刚才发生了什么。")
@@ -79,6 +81,7 @@ func update(g,dt):
  var hit=g.ray(p+Vector3.UP,step+Vector3.UP+dir*.32)
  if hit and g.doors.has(hit.collider.get_meta("id","")): return
  for i in [1,3,4]:
+  if g.absent(i): continue
   var other=g.actors[i].position
   if Vector2(step.x-other.x,step.z-other.z).length()<.55: return
  if dir.length_squared()>.1: n.rotation.y=atan2(dir.x,dir.z)

@@ -12,6 +12,11 @@ const CUES=[
  [32.5,"breath","远处传来风声。"]
 ]
 var previous=Night.QUIET
+const VOICES={
+ 3:"一侧耳机滑到地上。有人从枕头上撑起了身子。",
+ 4:"nk喷人王    哎，我在。你刚叫的是哪间？",
+ 1:"小猪子睿    你别哭了。我听着呢，慢慢说。"
+}
 
 func draw_night(g,dt,eyes):
  var w=g.watch
@@ -40,11 +45,13 @@ func draw_night(g,dt,eyes):
  g.world.environment.ambient_light_color=Color("7286a7")
  g.night_line_time-=dt
  var n=g.actors[2]
+ g.mask.visible=t>=3 and not w.interrupted
  if t>=3 and not w.interrupted: move_actor(g,n,w)
  if not w.interrupted:
   while g.cue_index<CUES.size() and t>=CUES[g.cue_index][0]:
    var cue=CUES[g.cue_index]
    g.cue_index+=1
+   if w.later and cue[0] in [7.5,10.6,14.3,17.6,21.5]: continue
    g.sounds.cue(cue[1],n.position+Vector3.UP)
    g.say_night(cue[2],2.3)
   if t>=g.next_sound:
@@ -62,11 +69,13 @@ func draw_night(g,dt,eyes):
     g.say_night("床架猛地往下一沉。")
     g.sounds.cue("creak",g.cam.position+Vector3.DOWN)
    previous=w.state
+  if w.later: show_investigation(g,n,w)
  var line=g.night_line if g.night_line_time>0 else ""
  var control="按住右键闭眼     左键微睁     松开睁眼     C 出声"
  if w.crying(): control="按住右键闭眼     左键微睁     C 轻声安慰"
  if g.late: control="C 出声"
  if eyes==Night.SHUT and t>4: control="C 轻声安慰" if w.crying() else ""
+ if w.can_signal() and not g.late: control+="     H 敲床提醒（会出声）"
  g.hud.text="23:00    /    "+control+"\n\n"+line
 
 func move_actor(g,n,w):
@@ -89,3 +98,39 @@ func move_actor(g,n,w):
    n.get_child(k*4+2).rotation.x=-1.65
    n.get_child(k*4+2).position=Vector3(.26*side,1.24,.24)
    n.get_child(k*4+3).position=Vector3(.15*side,1.43 if w.crying() else 1.24,.28 if w.crying() else .52)
+
+func show_investigation(g,n,w):
+ while not w.notices.is_empty():
+  var notice=w.notices.pop_front()
+  var i=notice[0]
+  var pos=g.BEDS[i]
+  match notice[1]:
+   1:
+    g.sounds.cue("creak",pos)
+    g.say_night(VOICES[i],2.0)
+   2:
+    g.sounds.cue("breath",pos)
+    g.say_night("脚步转了个方向。",1.3)
+   3:
+    g.sounds.cue("hit",pos)
+    g.say_night("有什么撞在床板上。再没有人接话。",2.6)
+    g.actors[i].hide()
+    for body in g.actors[i].get_children():
+     if body is StaticBody3D: body.collision_layer=0
+ for event in w.events:
+  var age=w.time-event.at
+  if event.phase==0 or age>5.7: continue
+  var i=event.person
+  var victim=g.actors[i]
+  var pos=g.BEDS[i]
+  var rise=0.0 if event.phase==4 else smoothstep(0,.85,age)
+  victim.rotation.x=lerpf(-PI/2,-1.32,rise)
+  victim.position.z=pos.z+lerpf(.85*g.BUNK_SCALE.z,.78,rise)
+  if event.phase==4: continue
+  var attention=smoothstep(0,1.7,age)*(1.0-smoothstep(4,5.7,age))
+  if w.state>=Night.FOUND: continue
+  n.position=n.position.lerp(Vector3(4.79,.55 if pos.y>1 else 0,pos.z),attention)
+  n.rotation.y=lerp_angle(n.rotation.y,PI/2,attention)
+  if event.phase==2:
+   victim.rotation.x-=.055*sin(age*11)
+   g.pose(n,.72*sin(age*9))

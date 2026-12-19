@@ -26,7 +26,7 @@ func run():
   g.interact("我 / 周插b",false)
   g.bedtime()
   g.night(44,true)
-  assert(not g.saves.remember(g,1))
+  assert(g.saves.slots[3].day==2 and g.saves.slots[1].day==1)
   if "--write" in OS.get_cmdline_user_args():
    g.sounds.silence()
    g.latch.stop()
@@ -55,6 +55,22 @@ func run():
  assert(g.player.test_move(g.player.transform,Vector3.BACK*2))
  assert(g.saves.restore(g,2))
  assert(g.notes.size()==1 and g.stock==[2,1,1])
+ assert(g.saves.restore(g,3))
+ assert(g.day==2 and not g.missing)
+ # Read a three-slot archive without any of the new chapter fields.
+ var legacy=g.saves.slots.slice(0,3).duplicate(true)
+ for s in legacy:
+  for field in ["chapter","day","findings","check","wait","door_open"]: s.erase(field)
+ var old_path="res://.godot/legacy_slots.sav"
+ var file=FileAccess.open(old_path,FileAccess.WRITE)
+ file.store_line("208/060")
+ file.store_var(legacy,false)
+ file.close()
+ g.saves=load("res://dorm_saves.gd").new()
+ g.saves.open_file(old_path)
+ assert(g.saves.slots.size()==4 and g.saves.slots[3].is_empty())
+ assert(g.saves.restore(g,1) and g.chapter.state.gone.is_empty())
+ assert(g.day==1 and g.stock==[2,1,1] and g.warned)
  print("SAVES PASS: disk slots, closed entry, scheduler, cooldown, props, stock, diary, doors, lights and warning")
  g.sounds.silence()
  g.latch.stop()
