@@ -1,5 +1,4 @@
 extends Node3D
-const BUILD_VERSION="V0.8.0"
 const IRON="34464b"
 const WHITE="e3e2d0"
 const BUNK_SCALE=Vector3(1.04/.9,1.10,2.12/1.94)
@@ -391,7 +390,8 @@ func apartment():
  block(self,Vector3(4.69,.25,-3.69),Vector3(.7,.5,.66),"387899",true,"蓝色零食箱")
  stain=Node3D.new()
  add_child(stain)
- stain.position=Vector3(1.22,.009,-2.34)
+ # Just outside the right front post, visible from both the ladder and aisle.
+ stain.position=Vector3(1.22,.009,-1.96)
  block(stain,Vector3.ZERO,Vector3(.18,.01,.22),"602d23",true,"床脚").hide()
  for drop in [Vector3(0,.029,0),Vector3(.034,.013,.047),Vector3(-.022,.01,-.051)]:
   var mark=MeshInstance3D.new()
@@ -451,6 +451,7 @@ var social=preload("res://social.gd").new()
 var share_offer={}
 var minutes=990.0
 var loot
+const KEYCHAIN_POS=Vector3(4.13,.99,4.32)
 var stride=0.0
 const Life=preload("res://dorm_life.gd")
 var life=Life.new()
@@ -483,8 +484,8 @@ func setup_day():
 func make_loot():
  loot=Node3D.new()
  add_child(loot)
- block(loot,Vector3(4.13,.99,4.32),Vector3(.19,.22,.09),"c56937",true,"遗落的钥匙扣")
- tag(loot,Vector3(4.13,1.23,4.32),"钥匙扣")
+ block(loot,KEYCHAIN_POS,Vector3(.19,.22,.09),"c56937",true,"遗落的钥匙扣")
+ tag(loot,KEYCHAIN_POS+Vector3.UP*.24,"钥匙扣")
 
 func lighting():
  daylight.apply(minutes)
@@ -885,7 +886,6 @@ func menu(e):
  return false
 
 func _ready():
- get_window().title="208 · 公寓 "+BUILD_VERSION
  font.font_names=PackedStringArray(["Microsoft YaHei","SimHei","Noto Sans CJK SC"])
  add_child(daylight)
  apartment()
@@ -910,7 +910,7 @@ func _ready():
  layer.add_child(hud)
  hud.position=Vector2(32,28)
  hud.add_theme_font_override("font",font)
- hud.add_theme_font_size_override("font_size",21)
+ hud.add_theme_font_size_override("font_size",24)
  hud.add_theme_constant_override("outline_size",6)
  hud.add_theme_color_override("font_outline_color",Color("121b21"))
  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
@@ -925,7 +925,9 @@ func _ready():
  var dot=reticle
  layer.add_child(dot)
  dot.text="+"
- dot.position=Vector2(635,347)
+ dot.add_theme_font_size_override("font_size",22)
+ dot.add_theme_constant_override("outline_size",4)
+ dot.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_MINSIZE)
  layer.move_child(dot,0)
  build_closing(layer)
 
@@ -1273,7 +1275,9 @@ func interact(id,share):
     else: mood.append("give")
  elif id.begins_with("我"):
   if day>=2:
-   if missing: record_finding("bed","下铺的被褥还在。梯子后面有一股淡淡的血腥味。")
+   if missing:
+    record_finding("bed","下铺的被褥还在。梯子右边有一股淡淡的血腥味。")
+    if not morning_findings.has("trace"): msg+="  低头看看右边床柱外的地板。"
    else: msg="下铺传来翻书的声音。"
    return
   climb()
@@ -1289,7 +1293,7 @@ func interact(id,share):
   note(BOX_CLUE)
   if day>=2 and missing and not chapter.state.box: msg="盒盖下夹着半张面膜包装。Riceton 昨晚用过这个吗？"
  elif id=="镜子": note(MIRROR_CLUE)
- elif id=="洗手台": msg="水龙头没拧紧。水珠落进池子，一下，又一下。" if loot==null else "水池边有个褪了色的小挂件。"
+ elif id=="洗手台": msg="水龙头没拧紧。水珠落进池子，一下，又一下。" if loot==null else "靠入户门的水池前沿有个橙色挂件。对准它按 E 拾取。"
  elif id=="木凳": msg="凳面上有人用笔算了半道题，最后一行拿手抹花了。"
  elif id in ["阳台窗","窗户"]: window_attempt("observe"); msg="隔着玻璃听不清外面。按 G 敲敲窗。"
  elif id!="": msg=id
@@ -1330,7 +1334,9 @@ func _input(e):
    if mode=="night" and e.keycode==KEY_H and watch.signal_bunk():
     sounds.cue("knock",UPPER_BED_VIEW+Vector3.DOWN)
     say_night("我轻轻叩了两下床架。那边没再动。",2)
-   if e.keycode==KEY_C and watch.call_out(): say_night("我    ……谁在那儿？",1.1)
+   if e.keycode==KEY_C:
+    var comforting=watch.crying()
+    if watch.call_out(): say_night("我    ……别哭了。" if comforting else "我    ……谁在那儿？",1.1)
    if mode=="late" and e.keycode==KEY_E:
     if by_bunk():
      mode="night"
@@ -1519,10 +1525,13 @@ func _physics_process(dt):
  if danger:
   hud.text=msg+"\n"+("E  操作"+focus if doors.has(focus) or light_states.has(focus) else "")
   return
- if day>=2 and missing and near_trace(eye,f): focus="床脚"
+ var aim_direction=eye.direction_to(reach)
+ if missing and focus in ["","我 / 周插b"] and near_trace(eye,aim_direction): focus="床脚"
+ if is_instance_valid(loot) and focus in ["","洗手台"] and near_item(eye,aim_direction,KEYCHAIN_POS,"遗落的钥匙扣",.975):
+  focus="遗落的钥匙扣"
  if day==1 and inside and by_bunk() and focus=="" and f.dot(eye.direction_to(UPPER_BED_VIEW))>.5: focus="我 / 周插b"
  if focus=="蓝色零食箱" and missing and not chapter.state.box:
-  tip="E 查看     G 打开箱盖"
+  tip="E 查看     G 打开箱盖" if chapter.can_open_box(self) else "E 查看箱盖"
   ttl=.2
  elif focus=="Riceton的衣柜":
   tip="E 查看     G 检查内衬" if chapter.state.box and not chapter.state.cabinet else "E 查看"
@@ -1533,9 +1542,14 @@ func _physics_process(dt):
  elif focus in ["镜子","蓝色零食箱","木凳","洗手台","阳台窗","窗户"]:
   tip="E  仔细看看"
   ttl=.2
- elif focus=="遗落的钥匙扣": teach("loot","E 拾取")
- elif focus=="床脚" or (day>=2 and focus.begins_with("我")):
-  tip="E 查看"
+ elif focus=="遗落的钥匙扣":
+  tip="E 拾取钥匙扣"
+  ttl=.2
+ elif focus=="床脚":
+  tip="E 查看地板上的暗红痕迹" if not morning_findings.has("trace") else "E 再看痕迹    J 已记录"
+  ttl=.2
+ elif day>=2 and focus.begins_with("我"):
+  tip="E 查看下铺" if not morning_findings.has("bed") else "E 再看下铺"
   ttl=.2
  elif focus.begins_with("我"): teach("bed","E 上床")
  elif focus=="入户门" or doors.has(focus): teach("door","E 操作门")
@@ -1757,10 +1771,13 @@ func morning(dt):
    routines[4].wait=0
 
 func near_trace(eye,forward):
- var delta=stain.position-eye
- if delta.length()>2.45 or forward.dot(delta.normalized())<.968: return false
- var hit=ray(eye,stain.position)
- return hit and hit.collider.get_meta("id","")=="床脚"
+ return near_item(eye,forward,stain.position,"床脚",.95)
+
+func near_item(eye,forward,target,id,min_alignment):
+ var delta=target-eye
+ if delta.length()>2.4 or forward.dot(delta.normalized())<min_alignment: return false
+ var hit=ray(eye,target)
+ return hit and hit.collider.get_meta("id","")==id
 
 func record_finding(key,line):
  if not morning_findings.has(key):
@@ -1784,13 +1801,13 @@ func morning_talk(i):
 func morning_hint():
  if not missing:
   return "第一昼夜结束    /    继续自由活动，或按 L 读取记录"
- if morning_findings.has_all(["door","bed","talk","trace"]):
-  return "第一昼夜结束    /    窗边的蓝箱子没扣紧，靠近按 G 打开。"
- if morning_wait<5: return "有人在喊周插b。"
+ if chapter.can_open_box(self):
+  return "右侧窗边的蓝箱子没扣紧，靠近按 G 打开。"
+ if morning_wait<5 and morning_findings.is_empty(): return "有人在喊周插b。"
  if not morning_findings.has("bed"): return "对准左侧床架按 E 查看下铺。"
- if not morning_findings.has("talk"): return "听听舍友怎么说。"
- if not morning_findings.has("door"): return "去试试入户门。"
- return "靠近左床，低头看一看梯子旁的地板。"
+ if not morning_findings.has("trace"): return "面向左床梯子，低头对准右边床柱外的地板，按 E 查看痕迹。"
+ if not morning_findings.has("talk"): return "对准一名舍友按 E，问问周插b的事。"
+ return "去入户门前按 E 试试门把手。"
 
 func start_theft_hunt():
  theft=true

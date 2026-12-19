@@ -70,13 +70,29 @@ func draw_night(g,dt,eyes):
     g.sounds.cue("creak",g.cam.position+Vector3.DOWN)
    previous=w.state
   if w.later: show_investigation(g,n,w)
- var line=g.night_line if g.night_line_time>0 else ""
+ var line=g.night_line if g.night_line_time>0 else quiet_caption(w)
  var control="按住右键闭眼     左键微睁     松开睁眼     C 出声"
  if w.crying(): control="按住右键闭眼     左键微睁     C 轻声安慰"
  if g.late: control="C 出声"
- if eyes==Night.SHUT and t>4: control="C 轻声安慰" if w.crying() else ""
+ if eyes==Night.SHUT:
+  control="闭眼中    ·    松开右键睁眼"
+  if w.crying(): control+="     C 轻声安慰（会出声）"
+  elif t<=4: control+="     C 出声"
  if w.can_signal() and not g.late: control+="     H 敲床提醒（会出声）"
  g.hud.text="23:00    /    "+control+"\n\n"+line
+
+# Fill pauses without replacing a voice, a knock or an encounter.
+func quiet_caption(w):
+ if w.interrupted or w.responding or w.state!=Night.QUIET: return ""
+ var t=w.time
+ if t>=28.5 and t<31.5 and w.crying(): return "抽泣声隔一会儿才响一声。"
+ if not w.later: return ""
+ if t>=7 and t<10: return "拖鞋声近了。"
+ if t>=11 and t<14: return "我把手缩进了被子里。"
+ if t>=15 and t<18: return "枕头底下，自己的心跳听得一清二楚。"
+ if t>=19 and t<21.5: return "我忍着没翻身。"
+ if t>=22 and t<24.5: return "脚步声朝客厅那头去了。"
+ return ""
 
 func move_actor(g,n,w):
  var t=w.time

@@ -50,31 +50,43 @@ func entry():
  await aim(Vector3(1.59,0,4),Vector3(1.59,1.32,5),"入户门")
  key(KEY_E)
 
-func run():
+func start_fresh():
  g=load("res://main.tscn").instantiate()
  root.add_child(g)
  g.set_physics_process(false)
- g.saves.path="res://.godot/escape_test.sav"
+ g.saves.path=""
+ g.saves.slots=[{},{},{},{}]
  await aim(Vector3(1.59,0,6.7),Vector3(1.59,1.4,5),"入户门")
  key(KEY_E)
  await physics_frame
  g.player.move_and_collide(Vector3.FORWARD*2.6)
  g.crossing()
  assert(g.inside)
- await entry()
+
+func run():
+ await start_fresh()
  await sleep_at_bunk()
  assert(g.day==2 and g.missing)
- await entry()
- assert(g.entry.position.y==0)
- key(KEY_N)
- assert(g.mode=="walk")
- await aim(Vector3(1.8,0,-1.36),Vector3(.65,1.1,-2.6),"我 / 周插b")
+ for i in 105: g.advance(.05)
+ var wake_pos=g.player.position
+ await aim(wake_pos,Vector3(.65,.65,-2.05),"我 / 周插b")
+ assert("E 查看下铺" in g.hud.text)
  key(KEY_E)
- await aim(Vector3(1.85,0,-2.45),g.stain.position,"床脚")
+ assert(g.morning_findings.has("bed") and not g.morning_findings.has("trace"))
+ await aim(wake_pos,Vector3(1.15,0,-2.02),"床脚")
+ assert("右边床柱" in g.hud.text and "E 查看地板" in g.hud.text)
  key(KEY_E)
+ assert("舍友" in g.morning_hint())
  await speak(3)
  key(KEY_Q)
+ if not g.checked:
+  assert("门把手" in g.morning_hint())
+  await entry()
+ assert(g.entry.position.y==0 and "蓝箱子" in g.morning_hint())
+ key(KEY_N)
+ assert(g.mode=="walk")
  await aim(Vector3(3.4,0,-3.65),Vector3(4.69,.32,-3.69),"蓝色零食箱")
+ assert("G 打开箱盖" in g.hud.text)
  key(KEY_G)
  assert(g.chapter.state.box and g.danger)
  # The stolen clue cannot be carried back through a failed attempt.
@@ -112,8 +124,18 @@ func run():
  assert(g.doors["大房间"].open)
  await aim(Vector3(-4,0,-2.59),Vector3(-5.1,1.25,-2.59),"Riceton的衣柜")
  key(KEY_G)
- await aim(Vector3(4.13,0,3.35),Vector3(4.13,.99,4.32),"遗落的钥匙扣")
+ var sink_pos=Vector3(4.13,0,3.35)
+ await aim(sink_pos,Vector3(4.45,.86,4.4),"洗手台")
  key(KEY_E)
+ assert(is_instance_valid(g.loot) and "橙色挂件" in g.msg)
+ await aim(sink_pos,Vector3(4.13,.99,4.32),"遗落的钥匙扣")
+ for i in 45: g._physics_process(.1)
+ assert("E 拾取钥匙扣" in g.hud.text)
+ key(KEY_E)
+ key(KEY_B)
+ g._physics_process(.01)
+ assert(g.loot==null and "已收好" in g.hud.text)
+ key(KEY_B)
  await speak(1)
  key(KEY_G)
  key(KEY_H)

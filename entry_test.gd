@@ -26,5 +26,7 @@ func run():
  assert(t<g.minutes)
  assert(p.test_move(Transform3D(Basis(),Vector3(2,0,-3)),Vector3.FORWARD*3))
  print("ENTRY PASS")
+ g.latch.stop()
+ g.sounds.silence()
  await create_timer(.4).timeout
  quit()

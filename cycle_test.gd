@@ -45,7 +45,7 @@ func run():
  g.interact("床脚",false)
  g.interact("小猪子睿",false)
  key(g,KEY_E)
- assert(g.morning_hint().contains("第一昼夜结束") and g.notes.size()==4)
+ assert(g.morning_hint().contains("按 G 打开") and g.notes.size()==4)
  key(g,KEY_L)
  key(g,KEY_1)
  assert(g.day==1 and not g.checked and not g.missing and g.notes.is_empty())

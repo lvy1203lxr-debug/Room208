@@ -73,11 +73,14 @@ func examine_bunk(g,id):
     return
  g.msg="被子还是昨晚的样子。"
 
+func can_open_box(g):
+ return g.morning_findings.has_all(["door","bed","talk","trace"])
+
 func investigate(g):
  if not g.missing: return
  if g.focus=="蓝色零食箱" and not state.box:
-  if not g.morning_findings.has_all(["door","bed","talk","trace"]):
-   g.msg="先把下铺、床脚和门口都看过，再问问舍友。"
+  if not can_open_box(g):
+   g.msg=g.morning_hint()
    return
   var caught=not g.morning_findings.has("escape") and g.actor_in_reach(2,3.2)
   if caught: g.start_theft_hunt()
